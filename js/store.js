@@ -11,7 +11,7 @@ HT.store = (function () {
 
   const KEY = 'habitTracker.v1';
   const BACKUP_KEY = 'habitTracker.corrupt-backup';
-  const VERSION = 19;
+  const VERSION = 20;
   const SLOTS = ['morning', 'afternoon', 'night'];
   const MAX_NAME = 40;
   /* Las notas ya no se cortan a 500: desde la 1.7.0 tienen sección propia y
@@ -38,6 +38,15 @@ HT.store = (function () {
   const STREAK_GOALS = ['1', '2', '3', 'half', 'quarter'];
   // Segundos de la pantalla de arranque (2.10.4).
   const SPLASH_SECS = [2, 4, 6, 8];
+
+  /* Misión de castigo (2.11.0). Cuántos hábitos a evitar fallados en el día
+     la lanzan, cuánto dura, cuánto resta si no se cumple y los castigos. */
+  const PUNISH_FROM = [1, 2, 3];
+  const PUNISH_MINS = [10, 15, 30];
+  const PUNISH_XP = [25, 50];
+  const PUNISH_LIST = ['20 flexiones', '30 abdominales', '40 sentadillas', '60 segundos de plancha'];
+  const PUNISH_STATUS = ['active', 'done', 'failed', 'cancelled'];
+  const MAX_PUNISH_DAYS = 120;
   const MAX_FAILS = 99;      // tope de fallos apuntables en un día
 
   /* Misiones semanales (2.6.0). Los tipos y lo que mide cada uno están en
@@ -69,7 +78,7 @@ HT.store = (function () {
   // Empieza con el año: antes de esta fecha no se apunta nada (2.10.1).
   const SYSLOG_FROM = '2027-01-01';
   const SYSLOG_KINDS = ['habit', 'bonus', 'avoid', 'mission', 'penalty', 'refund', 'plan',
-                        'level', 'rank', 'achievement', 'goal', 'start', 'reset', 'attr'];
+                        'level', 'rank', 'achievement', 'goal', 'start', 'reset', 'attr', 'punish'];
   // Atributos y letras posibles (2.10.5): para guardar la mejor alcanzada.
   const ATTR_CODES = ['STR', 'VIT', 'AGI', 'INT', 'SEN'];
   const GRADES = 'EDCBAS';
@@ -190,6 +199,7 @@ HT.store = (function () {
         sysSound: false, bootSplash: true, splashSecs: 4,
         sysTheme: true, sysBg: true, rankAccent: true, sysScan: true,
         streakPenalty: true,
+        punishOn: true, punishFrom: 2, punishMins: 15, punishXp: 25, punishList: PUNISH_LIST.slice(),
         hideWeight: false, hideAvoid: false, hideNotes: false,
         blankPenalty: true,
         weightGoal: null
@@ -206,6 +216,7 @@ HT.store = (function () {
       missions: {},
       goals: {},
       sysLog: {},
+      punish: {},
       // El hábito que mide el atributo Fuerza en Progreso.
       trainingHabitId: training.id,
       game: {
@@ -705,6 +716,50 @@ HT.store = (function () {
     return out;
   }
 
+  /** Lista de castigos: textos cortos, sin repetidos; vacía → la de fábrica. */
+  function cleanPunishList(raw) {
+    if (!Array.isArray(raw)) return PUNISH_LIST.slice();
+    const vistos = {};
+    const out = raw.map(function (x) { return typeof x === 'string' ? x.trim().slice(0, 40) : ''; })
+      .filter(function (x) {
+        if (!x || vistos[x.toLowerCase()]) return false;
+        vistos[x.toLowerCase()] = true;
+        return true;
+      })
+      .slice(0, 12);
+    return out.length ? out : PUNISH_LIST.slice();
+  }
+
+  /** Una misión de castigo: { id, at, task, reps, deadline, status, xp }. */
+  function cleanPunishMission(m) {
+    if (!isObj(m) || typeof m.id !== 'string' || !m.id) return null;
+    const at = Number(m.at), deadline = Number(m.deadline);
+    if (!isFinite(at) || !isFinite(deadline) || deadline <= at) return null;
+    return {
+      id: m.id.slice(0, 24),
+      at: Math.round(at),
+      task: typeof m.task === 'string' ? m.task.slice(0, 60) : 'castigo',
+      reps: Math.max(0, Math.round(Number(m.reps) || 0)),
+      deadline: Math.round(deadline),
+      status: PUNISH_STATUS.indexOf(m.status) >= 0 ? m.status : 'active',
+      xp: Math.max(0, Math.round(Number(m.xp) || 0))
+    };
+  }
+
+  function cleanPunish(raw) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    Object.keys(raw).filter(U.isValidKey).sort().slice(-MAX_PUNISH_DAYS).forEach(function (k) {
+      const d = raw[k];
+      if (!isObj(d)) return;
+      out[k] = {
+        base: Math.max(0, Math.floor(Number(d.base) || 0)),
+        list: (Array.isArray(d.list) ? d.list : []).map(cleanPunishMission).filter(Boolean).slice(0, 30)
+      };
+    });
+    return out;
+  }
+
   /** { STR: 'C', … }: solo códigos y letras conocidos. */
   function cleanAttrBest(raw) {
     const out = {};
@@ -819,6 +874,12 @@ HT.store = (function () {
         sysScan: s.sysScan !== false,
         // Restar EXP al perder la racha ◈ (2.10.6): activado salvo que se apague.
         streakPenalty: s.streakPenalty !== false,
+        // Misión de castigo (2.11.0): activada salvo que se apague.
+        punishOn: s.punishOn !== false,
+        punishFrom: PUNISH_FROM.indexOf(Number(s.punishFrom)) >= 0 ? Number(s.punishFrom) : 2,
+        punishMins: PUNISH_MINS.indexOf(Number(s.punishMins)) >= 0 ? Number(s.punishMins) : 15,
+        punishXp: PUNISH_XP.indexOf(Number(s.punishXp)) >= 0 ? Number(s.punishXp) : 25,
+        punishList: cleanPunishList(s.punishList),
         showNotes: s.showNotes !== false,
         showFreeze: s.showFreeze !== false,
         showWeight: s.showWeight !== false,
@@ -858,6 +919,10 @@ HT.store = (function () {
       // Registro del Sistema (v19): id → línea. Objeto y no lista, como los
       // objetivos, para que dos ventanas no se pisen las líneas al mezclar.
       sysLog: cleanSysLog(raw.sysLog),
+      // Misiones de castigo (v20): día → { base, list }. `base` son los
+      // hábitos a evitar ya fallados cuando se empezó a contar ese día (el de
+      // la actualización, o al encender el interruptor): esos no castigan.
+      punish: cleanPunish(raw.punish),
       // Hasta la v13 vivía en workout.linkedHabitId, junto a la tabla de
       // ejercicios. La tabla, las rutinas y las series se descartan aquí:
       // la sección salió en la 2.2.0 y el hábito es lo único que sigue.
@@ -1071,6 +1136,9 @@ HT.store = (function () {
     if (incoming < 13) migrateDropPlanner();
     // v16: los hitos de evitar pasan de 50/150/400 a 50/100/200.
     if (incoming < 16) state.game.avoidXpRebase = true;
+    // v20 (2.11.0): llegan los sonidos de verdad del Sistema; el usuario los
+    // pidió, así que el sonido se enciende una vez. Se puede apagar en Ajustes.
+    if (incoming < 20) state.settings.sysSound = true;
   }
 
   /** La primera línea del registro: cuánta EXP había al empezar. */
@@ -2014,6 +2082,11 @@ HT.store = (function () {
       rankAccent: next.rankAccent !== false,
       sysScan: next.sysScan !== false,
       streakPenalty: next.streakPenalty !== false,
+      punishOn: next.punishOn !== false,
+      punishFrom: PUNISH_FROM.indexOf(Number(next.punishFrom)) >= 0 ? Number(next.punishFrom) : 2,
+      punishMins: PUNISH_MINS.indexOf(Number(next.punishMins)) >= 0 ? Number(next.punishMins) : 15,
+      punishXp: PUNISH_XP.indexOf(Number(next.punishXp)) >= 0 ? Number(next.punishXp) : 25,
+      punishList: cleanPunishList(next.punishList),
       showNotes: next.showNotes !== false,
       showFreeze: next.showFreeze !== false,
       showWeight: next.showWeight !== false,
@@ -2330,6 +2403,59 @@ HT.store = (function () {
       .sort(function (a, b) { return b.t - a.t; });
   }
 
+  /* ── Misión de castigo (2.11.0) ───────────────────────────── */
+
+  /** El día de castigos, o null si aún no existe. */
+  function getPunishDay(dateKey) {
+    return state.punish[dateKey] || null;
+  }
+
+  /** Crea el día con su base (hábitos ya fallados que no castigan). */
+  function startPunishDay(dateKey, base) {
+    if (!U.isValidKey(dateKey) || state.punish[dateKey]) return state.punish[dateKey] || null;
+    state.punish[dateKey] = { base: Math.max(0, Math.floor(base) || 0), list: [] };
+    save();
+    return state.punish[dateKey];
+  }
+
+  /** Reinicia la base de un día (al encender el interruptor). */
+  function setPunishBase(dateKey, base) {
+    if (!U.isValidKey(dateKey)) return;
+    if (!state.punish[dateKey]) state.punish[dateKey] = { base: 0, list: [] };
+    state.punish[dateKey].base = Math.max(0, Math.floor(base) || 0);
+    save();
+  }
+
+  function addPunish(dateKey, m) {
+    const d = state.punish[dateKey];
+    const limpia = cleanPunishMission(m);
+    if (!d || !limpia) return null;
+    d.list.push(limpia);
+    commit('punish:change', { dateKey: dateKey });
+    return limpia;
+  }
+
+  function setPunishStatus(dateKey, id, status, xp) {
+    const d = state.punish[dateKey];
+    if (!d || PUNISH_STATUS.indexOf(status) < 0) return null;
+    const m = d.list.filter(function (x) { return x.id === id; })[0];
+    if (!m) return null;
+    m.status = status;
+    if (xp !== undefined) m.xp = Math.max(0, Math.round(Number(xp) || 0));
+    commit('punish:change', { dateKey: dateKey });
+    return m;
+  }
+
+  /** Todas las misiones en marcha, de cualquier día: [{ dateKey, m }]. */
+  function getActivePunish() {
+    const out = [];
+    Object.keys(state.punish).forEach(function (k) {
+      state.punish[k].list.forEach(function (m) { if (m.status === 'active') out.push({ dateKey: k, m: m }); });
+    });
+    out.sort(function (a, b) { return a.m.deadline - b.m.deadline; });
+    return out;
+  }
+
   /* ── Penalización por perder la racha (2.10.6) ────────────── */
 
   function getStreakPenalties() { return state.game.streakPenalties; }
@@ -2381,6 +2507,9 @@ HT.store = (function () {
     getMissionPaid: getMissionPaid, setMissionPaid: setMissionPaid,
     getPenalties: getPenalties, setPenalty: setPenalty, clearPenalty: clearPenalty,
     getStreakPenalties: getStreakPenalties, setStreakPenalty: setStreakPenalty,
+    getPunishDay: getPunishDay, startPunishDay: startPunishDay, setPunishBase: setPunishBase,
+    addPunish: addPunish, setPunishStatus: setPunishStatus, getActivePunish: getActivePunish,
+    PUNISH_LIST: PUNISH_LIST,
     clearStreakPenalty: clearStreakPenalty,
     getState: getState, getSettings: getSettings, getGame: getGame, getLastError: getLastError,
     getHabits: getHabits, getArchivedHabits: getArchivedHabits, getHabit: getHabit,

@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    ui.js — Todo el DOM vive aquí: render, modal, toasts, efectos.
    Lee del store y de stats, pero nunca escribe: las acciones
    del usuario se delegan a app.js mediante eventos.
@@ -116,7 +116,9 @@ HT.ui = (function () {
       'sysConfirm', 'sysConfirmTitle', 'sysConfirmText', 'btnSysConfirmNo', 'btnSysConfirmYes',
       'levelUpBar', 'levelUpBarFill', 'setSysScan', 'sysScan', 'btnStatusShare',
       'streakPenCard', 'streakPenCount', 'setStreakPenalty', 'streakPenInfo', 'btnStreakPenalty',
-      'habitGrade', 'habitAnalysis', 'stDays', 'dayLock', 'dayLockIcon', 'dayLockTitle', 'dayLockHint', 'btnDayLock',
+      'habitGrade', 'habitAnalysis', 'stDays',
+      'levelUpImg', 'statueFlash', 'punishBar', 'punishTag', 'punishTask', 'punishTime', 'btnPunishDone',
+      'setPunishOn', 'punishHint', 'setPunishFrom', 'setPunishMins', 'setPunishXp', 'setPunishList', 'dayLock', 'dayLockIcon', 'dayLockTitle', 'dayLockHint', 'btnDayLock',
       'sysLogCard', 'sysLogCount', 'sysLogTotals', 'sysLogSources', 'sysLogList', 'sysLogEmpty', 'btnSysLogMore',
       'heatmap', 'yearScroll', 'yearGrid', 'monthLabel', 'streakList', 'achievementGrid',
       'avoidCard', 'avoidList', 'achCard', 'achCount',
@@ -797,8 +799,8 @@ HT.ui = (function () {
      Las ventanas del Sistema escriben su título y su frase letra a letra,
      con un cursor ▌ al final, y la cifra grande aparece al terminar el
      título. Cada letra está desde el principio, invisible: así la ventana
-     no cambia de tamaño mientras escribe. Con Sonido del Sistema, un "tic"
-     suave por letra. Tocar mientras escribe lo completa; tocar otra vez,
+     no cambia de tamaño mientras escribe (desde la 2.11.1, en silencio: ya
+     no hay «tic» por letra). Tocar mientras escribe lo completa; tocar otra vez,
      cierra. ──────────────────────────────────────────────────────────── */
 
   const TYPE_SPEED = 35;        // ms por letra: "normal"
@@ -823,7 +825,6 @@ HT.ui = (function () {
       timers.push(setTimeout(function () {
         if (i) letras[i - 1].classList.remove('tw-caret');
         s.classList.add('is-on', 'tw-caret');
-        if (sound && s.textContent.trim()) sysTick();
       }, delay + i * paso));
     });
     const dura = letras.length * paso;
@@ -852,6 +853,38 @@ HT.ui = (function () {
     hideLevelUp();
   }
 
+  /* La estatua sonriente (2.11.1): aparece sola desde la oscuridad, se
+     queda un momento mirándote y se desvanece; entonces llega el aviso.
+     Tocar la adelanta. Sin sonido propio: el del Sistema suena con el aviso. */
+  let statueBusy = false;
+
+  function showStatue(done) {
+    const box = els.statueFlash;
+    statueBusy = true;
+    box.classList.remove('is-open', 'is-leaving');
+    box.hidden = false;
+    void box.offsetWidth;
+    box.classList.add('is-open');
+    buzz([60, 40, 260]);
+    let hecho = false;
+    let tFin = null;
+    const fin = function () {
+      if (hecho) return;
+      hecho = true;
+      clearTimeout(tFin);
+      box.onclick = null;
+      box.classList.add('is-leaving');
+      setTimeout(function () {
+        box.hidden = true;
+        box.classList.remove('is-open', 'is-leaving');
+        statueBusy = false;
+        done();
+      }, 420);
+    };
+    tFin = setTimeout(fin, 2100);
+    box.onclick = fin;
+  }
+
   function hideLevelUp() {
     clearTyping();
     clearTimeout(levelUpTimer);
@@ -878,9 +911,19 @@ HT.ui = (function () {
    * Si ya hay una abierta, espera su turno.
    */
   function openSysWindow(w) {
-    if (!els.levelUp.hidden) { sysQueue.push(w); return; }
+    if (!els.levelUp.hidden || statueBusy) { sysQueue.push(w); return; }
+
+    // Misión de castigo (2.11.1): primero la estatua sola, a pantalla
+    // completa, y luego la ventana.
+    if (w.statue && !w.statueShown) {
+      w.statueShown = true;
+      showStatue(function () { openSysWindow(w); });
+      return;
+    }
 
     els.levelUp.dataset.kind = w.kind;
+    // La estatua, solo cuando la ventana la pide (misión de castigo, 2.11.0).
+    els.levelUpImg.hidden = !w.img;
     // La nota del resultado del día tiñe la cifra grande (2.10.4).
     if (w.grade) els.levelUp.dataset.grade = w.grade; else delete els.levelUp.dataset.grade;
     els.levelUpTitle.textContent = w.title;
@@ -956,66 +999,98 @@ HT.ui = (function () {
     buzz(w.kind === 'penalty' ? [120, 80, 120] : [30, 50, 30, 50, 60]);
   }
 
-  /**
-   * Sonido del Sistema (2.9.4), si está encendido en Ajustes. Sin archivos:
-   * lo genera el navegador. Un acorde que sube al subir de nivel, dos notas
-   * graves en una penalización y un "ding" en lo demás.
-   */
-  let audioCtx = null;
+  /* ── Sonidos del Sistema (2.11.2) ─────────────────────────
+     Solo los archivos de sonidos/: ni pitidos sintetizados ni «tic» de letras.
+     Suenan con <audio>, que es lo que funciona en el móvil (Web Audio, en la
+     2.11.1, se quedaba mudo: en Android solo despierta con ciertos toques y
+     en iPhone calla con el modo silencio). Para que no lleguen tarde:
+       · se precargan al arrancar, mientras se ve «Toca para despertar»;
+       · empiezan donde de verdad suenan, saltando el silencio inicial
+         (sistema.mp3 trae 0,43 s). `from` va medido a mano y, si el
+         navegador puede, se vuelve a medir al cargar. ─────────────────── */
+  const SOUND_FILES = {
+    okiro:   { src: 'sonidos/okiro.mp3',        from: 0.055 },   // al despertar la app
+    sistema: { src: 'sonidos/sistema.mp3',      from: 0.417 },   // ventanas del Sistema
+    nivel:   { src: 'sonidos/subida-nivel.mp3', from: 0 }        // subida de nivel
+  };
+  const audioEls = {};
+  let soundsLoaded = false;
 
-  function sysSound(kind) {
-    if (!S.getSettings().sysSound) return;
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      audioCtx = audioCtx || new Ctx();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      const notas = kind === 'level'   ? [[0, 523], [0.09, 659], [0.18, 784], [0.3, 1047]]
-                  : kind === 'penalty' ? [[0, 196], [0.22, 147]]
-                  // Interferencia del ascenso de rango (2.10.3): chasquidos desafinados.
-                  : kind === 'glitch'  ? [[0, 92], [0.07, 1740], [0.13, 61], [0.21, 2310], [0.3, 118], [0.41, 880]]
-                  : kind === 'perfect' ? [[0, 784], [0.12, 1175]]
-                  : [[0, 880], [0.1, 1320]];
-      notas.forEach(function (n) {
-        const t0 = audioCtx.currentTime + n[0];
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = kind === 'penalty' ? 'triangle' : kind === 'glitch' ? 'sawtooth' : 'sine';
-        osc.frequency.value = n[1];
-        gain.gain.setValueAtTime(0.0001, t0);
-        // La interferencia: golpes cortos y más bajos, que el diente de sierra raspa.
-        const corto = kind === 'glitch';
-        gain.gain.exponentialRampToValueAtTime(corto ? 0.06 : 0.18, t0 + 0.01);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + (corto ? 0.07 : 0.9));
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(t0);
-        osc.stop(t0 + 1);
-      });
-    } catch (e) { /* sin audio: no pasa nada */ }
+  /** Segundo en que empieza a oírse: la primera muestra por encima del 5 % del pico, menos 10 ms. */
+  function firstAudible(buf) {
+    const d = buf.getChannelData(0);
+    let pico = 0;
+    for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pico) pico = a; }
+    const umbral = pico * 0.05;
+    for (let j = 0; j < d.length; j++) {
+      if (Math.abs(d[j]) > umbral) return Math.max(0, j / buf.sampleRate - 0.01);
+    }
+    return 0;
   }
 
-  /** El "tic" de cada letra al escribirse (2.10.1): muy corto y bajito. */
-  function sysTick() {
-    if (!S.getSettings().sysSound) return;
+  function decodeAudio(ctx, data) {
+    // Safari antiguo solo entiende la forma con funciones de vuelta.
+    return new Promise(function (ok, ko) {
+      const p = ctx.decodeAudioData(data, ok, ko);
+      if (p && p.then) p.then(ok, ko);
+    });
+  }
+
+  /** Mide el silencio inicial sin reproducir nada (no necesita un toque). */
+  function measureSilence() {
+    const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!Off || !window.fetch) return;
+    let ctx = null;
+    try { ctx = new Off(1, 44100, 44100); } catch (e) { return; }
+    Object.keys(SOUND_FILES).forEach(function (name) {
+      fetch(SOUND_FILES[name].src)
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+        .then(function (data) { return decodeAudio(ctx, data); })
+        .then(function (buf) { SOUND_FILES[name].from = firstAudible(buf); })
+        .catch(function () { /* se queda la cifra medida a mano */ });
+    });
+  }
+
+  /**
+   * Crea y precarga los tres <audio> una sola vez. Cada archivo se baja
+   * entero a memoria (blob): así se puede saltar el silencio del principio.
+   * Con el enlace normal, mientras no está descargado del todo el navegador
+   * no deja adelantar y empezaba desde 0. Si falla, el enlace normal.
+   */
+  function loadSounds() {
+    if (soundsLoaded) return;
+    soundsLoaded = true;
+    Object.keys(SOUND_FILES).forEach(function (name) {
+      let a = null;
+      try { a = new Audio(); a.preload = 'auto'; } catch (e) { return; }
+      audioEls[name] = a;
+      const directo = function () { a.src = SOUND_FILES[name].src; a.load(); };
+      if (!window.fetch || !window.URL || !URL.createObjectURL) { directo(); return; }
+      fetch(SOUND_FILES[name].src)
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+        .then(function (blob) { a.src = URL.createObjectURL(blob); a.load(); })
+        .catch(directo);
+    });
+    measureSilence();
+  }
+
+  function playFile(name) {
+    if (!S.getSettings().sysSound || !SOUND_FILES[name]) return false;
+    loadSounds();
+    const a = audioEls[name];
+    if (!a) return false;
+    try { a.pause(); } catch (e) { /* nada */ }
+    try { a.currentTime = SOUND_FILES[name].from; } catch (e) { /* aún sin datos: desde el principio */ }
     try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      audioCtx = audioCtx || new Ctx();
-      if (audioCtx.state === 'suspended') return;     // sin un toque previo, nada
-      const t0 = audioCtx.currentTime;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'square';
-      osc.frequency.value = 1900 + Math.random() * 300;   // que no suene a metralleta
-      gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.exponentialRampToValueAtTime(0.025, t0 + 0.004);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.03);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.04);
-    } catch (e) { /* sin audio */ }
+      const p = a.play();
+      if (p && p.catch) p.catch(function () { /* el navegador no deja: silencio */ });
+      return true;
+    } catch (e) { return false; }
+  }
+  /** El sonido de una ventana: el de subir de nivel o el del Sistema. */
+  function sysSound(kind) {
+    if (kind === 'glitch') return;       // la interferencia del rango ya no suena
+    playFile(kind === 'level' ? 'nivel' : 'sistema');
   }
 
   /**
@@ -1130,6 +1205,7 @@ HT.ui = (function () {
       els.stAttrs.appendChild(attrRow(a, 'status-win__attr'));
     });
 
+    playFile('sistema');                  // la ventana de estado también suena (2.11.0)
     lastFocused = document.activeElement;
     els.statusWin.hidden = false;
     void els.statusWin.offsetWidth;
@@ -1201,6 +1277,8 @@ HT.ui = (function () {
       setTimeout(function () { splash.remove(); }, 280);
       if (done) { const d = done; done = null; d(); }
     };
+    // Los sonidos se preparan ya, mientras se ve la pantalla (2.11.1).
+    if (S.getSettings().sysSound) loadSounds();
     if (!enabled || !motionOk()) { splash.remove(); if (done) done(); return; }
 
     // Con el estado del jugador ya no se va sola a los 4 s del CSS: manda
@@ -1209,17 +1287,42 @@ HT.ui = (function () {
     fillBootStatus(U.todayKey());
 
     const timers = [];
-    const dura = typeText(els.bootSplashText, 'Sincronizando con el jugador…', 120, timers, false, 20);
-    // El estado aparece al terminar de escribir.
-    timers.push(setTimeout(function () {
-      els.bootSplashStatus.hidden = false;
-      void els.bootSplashStatus.offsetWidth;
-      els.bootSplashStatus.classList.add('is-in');
-    }, 120 + dura + 120));
+    let t = null;
 
-    const total = Math.max(120 + dura + 900, S.getSettings().splashSecs * 1000);
-    const t = setTimeout(acabar, total);
-    splash.addEventListener('click', function () { clearTimeout(t); timers.forEach(clearTimeout); acabar(); }, { once: true });
+    // La secuencia de siempre: escribe, enseña tu estado y se va sola.
+    // `inicio`: cuándo empieza a escribir (con sonido, al ritmo de «Okiro»).
+    const arrancar = function (inicio) {
+      const t0 = inicio || 120;
+      splash.classList.remove('is-waiting');
+      const dura = typeText(els.bootSplashText, 'Sincronizando con el jugador…', t0, timers, false, 32);
+      timers.push(setTimeout(function () {
+        els.bootSplashStatus.hidden = false;
+        void els.bootSplashStatus.offsetWidth;
+        els.bootSplashStatus.classList.add('is-in');
+      }, t0 + dura + 200));
+      const total = Math.max(t0 + dura + 1100, S.getSettings().splashSecs * 1000);
+      t = setTimeout(acabar, total);
+      splash.addEventListener('click', function () { clearTimeout(t); timers.forEach(clearTimeout); acabar(); }, { once: true });
+    };
+
+    // Con sonido (2.11.0): el navegador no deja sonar nada al abrir sin un
+    // toque, así que primero se pide: «TOCA PARA DESPERTAR». Al tocar suena
+    // «Okiro» y, tras la voz, empieza a escribir. El sonido se lanza dentro
+    // del mismo toque (2.11.2): fuera de él, el móvil puede no dejarlo sonar.
+    // Ya está precargado desde que salió la pantalla. Si en 15 s no se toca,
+    // arranca en silencio.
+    if (S.getSettings().sysSound) {
+      splash.classList.add('is-waiting');
+      els.bootSplashText.textContent = 'Toca para despertar';
+      const espera = setTimeout(function () { arrancar(); }, 15000);
+      splash.addEventListener('click', function () {
+        clearTimeout(espera);
+        playFile('okiro');
+        arrancar(350);                    // las letras entran tras la voz
+      }, { once: true });
+      return;
+    }
+    arrancar();
   }
 
   /** Quita la pantalla de arranque si sigue ahí (p. ej. si el arranque falla). */
@@ -1572,6 +1675,21 @@ HT.ui = (function () {
 
   // Lo nuevo de cada versión, para la ventana. Solo hace falta la actual.
   const CHANGELOG = {
+    '2.11.2': [
+      ['♪', 'Vuelven los sonidos: «Okiro», ventanas y subida de nivel, sin retraso'],
+      ['☰', 'Al encender Sonido del Sistema en Ajustes, suena para comprobarlo']
+    ],
+    '2.11.1': [
+      ['☺', 'La estatua aparece sola antes del aviso de castigo'],
+      ['♪', 'Sonidos al instante y a la par con las ventanas y el despertar'],
+      ['✕', 'Sin «tic» de letras ni pitidos: solo los sonidos de Solo Leveling']
+    ],
+    '2.11.0': [
+      ['⚠', 'Misión de castigo: al fallar hábitos a evitar, un castigo físico con cuenta atrás'],
+      ['♪', 'Sonidos del Sistema: «Okiro» al despertar, subida de nivel y ventanas'],
+      ['☺', 'La estatua vigila tus castigos'],
+      ['☰', 'Ajustes → Misión de castigo: cuándo salta, tiempo, EXP y tu lista de castigos']
+    ],
     '2.10.7': [
       ['◈', 'La racha de la cabecera brilla a los 7, 30 y 100 días'],
       ['★', 'Días perfectos (S) con borde dorado en el calendario'],
@@ -1612,6 +1730,81 @@ HT.ui = (function () {
     return true;
   }
 
+  /* ── Misión de castigo (2.11.0) ───────────────────────────
+     La ventana con la estatua al saltar y al no cumplirse, la verde al
+     cumplirla, y la barra roja con la cuenta atrás mientras está activa. */
+
+  /** "40 sentadillas" (o el texto tal cual si no lleva cantidad). */
+  function punishLabel(m) {
+    return (m.reps ? m.reps + ' ' : '') + m.task;
+  }
+
+  function clockMs(ms) {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function showPunish(m, k, xp) {
+    const mins = Math.round((m.deadline - m.at) / 60000);
+    if (!motionOk()) {
+      toast('Misión de castigo: ' + punishLabel(m) + ' en ' + mins + ' min, o −' + xp + ' EXP.',
+            { type: 'error', icon: '⚠️', duration: 9000 });
+      return;
+    }
+    openSysWindow({
+      kind: 'punish',
+      statue: true,                       // la estatua sola, antes (2.11.1)
+      img: true,
+      title: 'Misión de castigo',
+      big: punishLabel(m).toUpperCase(),
+      chip: 'Tiempo: ' + mins + ':00' + (k > 1 ? ' · castigo ×' + k : ''),
+      hint: 'Si no lo cumples a tiempo: −' + xp + ' EXP. Al terminar, pulsa «Cumplida» en la barra roja.',
+      duration: 7000,
+      confetti: false
+    });
+  }
+
+  function showPunishResult(m, ok, xp) {
+    if (!motionOk()) {
+      toast(ok ? 'Castigo superado: ' + punishLabel(m) + '. Sin penalización.'
+               : 'Castigo no cumplido: −' + xp + ' EXP.', { type: ok ? 'success' : 'error', icon: ok ? '✓' : '⚠️' });
+      return;
+    }
+    openSysWindow(ok ? {
+      kind: 'refund',
+      title: 'Castigo superado',
+      big: 'Sin penalización',
+      chip: punishLabel(m),
+      hint: 'El Sistema reconoce tu esfuerzo.',
+      duration: 3200,
+      confetti: false
+    } : {
+      kind: 'punish',
+      statue: true,
+      img: true,
+      title: 'Castigo no cumplido',
+      big: xp ? '−' + fmtNum.format(xp) + ' EXP' : 'Sin EXP que quitar',
+      chip: punishLabel(m),
+      hint: 'Se acabó el tiempo.',
+      duration: 4600,
+      confetti: false
+    });
+  }
+
+  /** La barra roja: la misión que antes caduca, su cuenta atrás y cuántas más hay. */
+  function renderPunishBar(activas, now) {
+    const hay = activas.length > 0;
+    els.punishBar.hidden = !hay;
+    document.body.classList.toggle('has-punish', hay);
+    if (!hay) return;
+    const m = activas[0].m;
+    const queda = m.deadline - now;
+    els.punishTag.textContent = 'Misión de castigo' + (activas.length > 1 ? ' · +' + (activas.length - 1) + ' más' : '');
+    els.punishTask.textContent = punishLabel(m);
+    els.punishTime.textContent = clockMs(queda);
+    els.punishBar.dataset.urgent = queda < 120000 ? 'true' : 'false';
+  }
+
   /* ── Penalización por racha (2.10.6) ──────────────────────── */
 
   function renderStreakPenalty(todayKey) {
@@ -1628,6 +1821,13 @@ HT.ui = (function () {
       ' · Este mes: ' + (veces ? veces + (veces === 1 ? ' racha perdida, −' : ' rachas perdidas, −') + total + ' EXP'
                                : 'ninguna racha perdida');
     els.streakPenCount.textContent = veces ? '−' + total : '−' + St.XP.streakLoss;
+
+    // El interruptor de la misión de castigo (2.11.0) y cómo está configurada.
+    els.setPunishOn.setAttribute('aria-checked', s.punishOn ? 'true' : 'false');
+    els.punishHint.textContent = s.punishOn
+      ? 'Salta al fallar ' + (s.punishFrom === 1 ? '1 hábito a evitar' : s.punishFrom + ' hábitos a evitar en el día') +
+        ' · ' + s.punishMins + ' min para cumplirlo · −' + s.punishXp + ' EXP si no. Se configura en Ajustes.'
+      : 'Apagada. Al fallar hábitos a evitar, el Sistema te pondría un castigo con cuenta atrás.';
   }
 
   /**
@@ -5170,6 +5370,11 @@ HT.ui = (function () {
     els.setSysSound.setAttribute('aria-checked', s.sysSound ? 'true' : 'false');
     els.setBootSplash.setAttribute('aria-checked', s.bootSplash ? 'true' : 'false');
     els.setSplashSecs.value = String(s.splashSecs);
+    // Misión de castigo (2.11.0). La lista no se pisa mientras se escribe.
+    els.setPunishFrom.value = String(s.punishFrom);
+    els.setPunishMins.value = String(s.punishMins);
+    els.setPunishXp.value = String(s.punishXp);
+    if (document.activeElement !== els.setPunishList) els.setPunishList.value = s.punishList.join('\n');
     els.setSysTheme.setAttribute('aria-checked', s.sysTheme ? 'true' : 'false');
     els.setSysBg.setAttribute('aria-checked', s.sysBg ? 'true' : 'false');
     els.setSysScan.setAttribute('aria-checked', s.sysScan ? 'true' : 'false');
@@ -5740,6 +5945,7 @@ HT.ui = (function () {
     achievement: { tag: 'Logro',    group: null },
     goal:        { tag: 'Objetivo', group: null },
     attr:        { tag: 'Atributo', group: null },
+    punish:      { tag: 'Castigo',  group: null },
     start:       { tag: 'Sistema',  group: null },
     reset:       { tag: 'Sistema',  group: null }
   };
@@ -6261,7 +6467,7 @@ HT.ui = (function () {
     texto.appendChild(tag);
     texto.appendChild(document.createTextNode(message));
     node.appendChild(texto);
-    // La etiqueta también se escribe sola (2.10.1), con su "tic" si hay sonido.
+    // La etiqueta también se escribe sola (2.10.1), en silencio.
     if (motionOk()) typeText(tag, 'Sistema', 120, [], S.getSettings().sysSound);
 
     let life = 3000;
@@ -6410,6 +6616,8 @@ HT.ui = (function () {
     showDayResult: showDayResult, syncAccent: syncAccent, showAttrRank: showAttrRank,
     scanView: scanView, shareStatusCard: shareStatusCard, showStreakPenalty: showStreakPenalty,
     analyzeHabit: analyzeHabit, showUpdateNotes: showUpdateNotes,
+    showPunish: showPunish, showPunishResult: showPunishResult, renderPunishBar: renderPunishBar,
+    punishLabel: punishLabel, playFile: playFile,
     showDailyMissions: showDailyMissions, showPenalty: showPenalty, showRefund: showRefund,
     setLogFilter: setLogFilter, moreSysLog: moreSysLog, setDayLock: setDayLock,
     motionOk: motionOk,

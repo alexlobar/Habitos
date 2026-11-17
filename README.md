@@ -3,7 +3,7 @@
 Seguimiento de hábitos en HTML, CSS y JavaScript vanilla. Sin dependencias, sin
 build, sin servidor: los datos viven en el `localStorage` del navegador.
 
-Versión documentada: **2.10.7** · esquema de datos **v19**.
+Versión documentada: **2.11.2** · esquema de datos **v20**.
 
 El sistema de experiencia, niveles, rangos, logros y rachas tiene su propio
 documento con el detalle completo: [`PROGRESION.md`](PROGRESION.md).
@@ -26,6 +26,8 @@ js/store.js         localStorage, saneado, migraciones y escritura de datos
 js/stats.js         Rachas, porcentajes, EXP, niveles, rangos y logros
 js/ui.js            Todo lo que toca el DOM: pintado de vistas y modales
 js/app.js           Orquestación: eventos, reparto de EXP, exportación, arranque
+img/estatua.jpg     La estatua sonriente de la misión de castigo (2.11.0)
+sonidos/*.mp3       okiro, sistema y subida-nivel (2.11.0)
 README.md           Este documento
 PROGRESION.md       Referencia del sistema de progresión
 ```
@@ -270,6 +272,60 @@ Perder la racha ◈ cuesta **25 EXP** y nunca baja de nivel:
 
 La tarjeta dice tu racha actual y cuántas has perdido este mes.
 
+**Misión de castigo** (2.11.0). Interruptor en esa misma tarjeta (encendido);
+las reglas, en Ajustes → *Misión de castigo*. Cuando fallas en un mismo día
+**2 hábitos a evitar distintos** (1, 2 o 3), el Sistema lanza un castigo al azar
+de tu lista (flexiones, abdominales, sentadillas, plancha… una por línea, con la
+cantidad delante) con la estatua sonriendo y una cuenta atrás de **15 minutos**
+(10, 15 o 30):
+
+- Una barra roja encima de la navegación lleva el tiempo; en los dos últimos
+  minutos parpadea. Al terminar, **Cumplida** (con confirmación) y la ventana
+  verde «Castigo superado». Es un sistema de honor.
+- Si se acaba el tiempo: **−25 EXP** (25 o 50), y **sí puede bajar de nivel**,
+  aunque nunca de 0 EXP. Queda en el registro.
+- Cada hábito más que falles ese día lanza otro castigo **multiplicado**: ×2,
+  ×3… (el tercero con 2 de umbral: 2 × la cantidad).
+- Si deshaces el fallo que lo lanzó, la misión en marcha se cancela sin coste.
+- La hora límite se guarda: con la app cerrada sigue contando, pero no hay
+  alarma (una PWA no puede avisar sin servidor); al volver, si caducó, se cobra.
+- Al encender el interruptor, lo ya fallado ese día no cuenta. Al apagarlo,
+  las misiones en marcha se cancelan.
+
+**Sonidos de Solo Leveling** (2.11.0), en `sonidos/`: *okiro* al despertar en la
+pantalla de arranque, *sistema* en las ventanas del Sistema y en la de estado,
+*subida de nivel* al subir. Con *Sonido del Sistema* encendido, la pantalla de
+arranque espera un toque («Toca para despertar»): los navegadores no dejan
+sonar nada sin un gesto. Si en 15 s no tocas, arranca en silencio.
+
+Desde la 2.11.1 **solo suenan esos tres archivos**: ni pitidos sintetizados ni
+«tic» por letra (la interferencia del ascenso de rango va en silencio). Para que
+coincidan con lo que se ve:
+
+- Se precargan al arrancar (`loadSounds()`: un `<audio>` por archivo), mientras
+  se ve la pantalla de arranque. Cada archivo se baja entero a memoria (un
+  `blob:`), porque con el enlace normal el navegador no deja adelantar hasta
+  tenerlo descargado y el salto del silencio no se aplicaba.
+- Empiezan donde de verdad suenan, saltando el silencio inicial: `sistema.mp3`
+  trae 0,43 s de silencio delante, que era el retraso que se notaba. Las cifras
+  van en `SOUND_FILES` y, si el navegador puede, `measureSilence()` las vuelve a
+  medir al cargar con un `OfflineAudioContext` (la primera muestra por encima
+  del 5 % del pico), sin reproducir nada.
+- Al tocar «Toca para despertar», *okiro* suena dentro del mismo toque y a los
+  0,35 s empieza a escribir, algo más despacio que antes (32 ms por letra).
+- Al encender *Sonido del Sistema* en Ajustes suena el del Sistema, para
+  comprobarlo.
+
+La 2.11.1 los pasó a Web Audio y en el móvil se quedaron mudos (en Android un
+`AudioContext` solo despierta con ciertos toques; en iPhone, además, calla con
+el modo silencio). La 2.11.2 vuelve a `<audio>`, que sí suena, y conserva la
+precarga y el salto del silencio.
+
+**La estatua sola** (2.11.1). Al saltar una misión de castigo, y al no
+cumplirla, la estatua aparece primero sola a pantalla completa: sale de la
+oscuridad con un brillo rojo, parpadea, se queda unos 2 s y se desvanece; luego
+llega el aviso. Tocar la adelanta. Va con *Efectos*.
+
 **Detalles del Sistema** (2.10.7):
 
 - *La racha que brilla*: el ◈ de la cabecera brilla más según la racha: halo
@@ -304,9 +360,8 @@ con un cursor ▌ al final, y la cifra grande y la lista aparecen al terminar el
 título. Las letras están desde el principio, invisibles, así que la ventana
 no cambia de tamaño. Tocar mientras escribe lo completa; tocar otra vez la
 cierra. La ventana dura lo de siempre más lo que tarda en escribirse. La
-etiqueta `[SISTEMA]` de los avisos también se escribe. Con *Sonido del Sistema*,
-un «tic» suave por letra (no suena hasta que hayas tocado la pantalla una vez
-desde que abriste la app). El lector de pantalla lee el texto entero de una
+etiqueta `[SISTEMA]` de los avisos también se escribe. Se escribe en silencio:
+el «tic» por letra se quitó en la 2.11.1. El lector de pantalla lee el texto entero de una
 vez. Va con *Efectos* y respeta *reducir movimiento*.
 
 **Plan.** Tres partes:
@@ -699,7 +754,7 @@ Una sola clave, `habitTracker.v1`:
 
 ```jsonc
 {
-  "version": 19,
+  "version": 20,
   "settings": {
     "accent": "#4361ee", "effects": true,
     "theme": "dark",                  // "dark" | "light"
@@ -774,6 +829,12 @@ Una sola clave, `habitTracker.v1`:
   // h (opcional): hábito, para ocultar la línea si el hábito está oculto
   "sysLog": { "l_mh3x9k2ab1c": { "t": 1794357460000, "d": "2026-11-11", "k": "habit",
                                  "xp": 25, "n": "Cumplido: Lectura", "h": "h_k3f9" } },
+  // misiones de castigo (v20): día → base (fallos que no castigan, por haber
+  // ocurrido antes de activarlo) y sus misiones, las de los últimos 120 días.
+  // status: "active" | "done" | "failed" | "cancelled" · xp: EXP restada
+  "punish": { "2026-11-17": { "base": 0, "list": [{ "id": "p_x1", "at": 1794900000000,
+              "task": "sentadillas", "reps": 80, "deadline": 1794900900000,
+              "status": "done", "xp": 0 }] } },
   "frozen": {
     // marcas de día: el motivo es gratis; "skip": true cuesta un comodín
     "2026-09-20": { "reason": "energia", "note": "", "skip": false },
@@ -868,6 +929,15 @@ dos ajustes que no necesitan migración: `settings.showXp` (2.9.1) y
 `settings.sysSound` (2.9.4). Sin migración tampoco los de la 2.10.3–2.10.4:
 `bootSplash` y `sysTheme`, `sysBg`, `rankAccent` (encendidos salvo que se
 apaguen) y `splashSecs` (2, 4, 6 u 8; 4 de entrada).
+
+La v20 (2.11.0) añade `punish` (vacío) y los ajustes `punishOn`, `punishFrom`,
+`punishMins`, `punishXp` y `punishList`, que el saneado rellena. Su única
+migración es **encender `settings.sysSound` una vez**, para que suenen los
+sonidos nuevos; quien no los quiera lo apaga en Ajustes y ya no se toca. El
+primer día de castigos que se crea toma como base los fallos que ya hubiera ese
+día, para no castigar lo de antes de actualizar. Sube el número para que una
+ventana con la 2.10.x, que no conoce `punish`, deje de guardar en vez de
+borrarlo al sanear.
 
 ### Varias ventanas a la vez (2.3.4)
 

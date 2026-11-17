@@ -5,7 +5,7 @@ logros y las rachas. El `README.md` lo resume; esto es el detalle, pensado para
 consultarlo cuando haya que tocar la curva, añadir una recompensa o entender por
 qué una racha se ha roto.
 
-Versión documentada: **2.10.7** · esquema de datos **v19**.
+Versión documentada: **2.11.2** · esquema de datos **v20**.
 
 Todas las cuentas viven en `js/stats.js`. Ninguna vista las repite: piden el
 dato y pintan lo que reciben.
@@ -661,6 +661,33 @@ Romper la racha ◈ (un día cerrado que no llega al mínimo, tras una racha de
   está el botón para aplicar −25 a mano (con confirmación; ese no se devuelve).
 
 *Reiniciar progresión* vacía este libro como el de los días en blanco.
+
+### Misión de castigo (2.11.0)
+
+La única penalización que **sí puede bajar de nivel**. Vive en `state.punish`
+(día → `{ base, list }`) y la gestiona `syncPunish()` en `js/app.js`, llamada
+desde `syncProgressState()` cada vez que cambia un registro:
+
+```
+fallados = St.avoidSlipCount(hoy) − base       ← hábitos a evitar distintos con algún fallo
+tocan    = max(0, fallados − punishFrom + 1)  ← con umbral 2: 2 fallos → 1, 3 → 2…
+```
+
+- Si `tocan` supera las misiones ya lanzadas hoy (sin contar las canceladas),
+  se lanza otra: un castigo al azar de `settings.punishList`, con la cantidad
+  multiplicada por su número de orden (×1, ×2, ×3…) y hora límite
+  `ahora + punishMins` (15 de entrada).
+- Si baja (deshaces un fallo), se cancelan las últimas **en marcha**; las ya
+  cumplidas o caducadas no cambian.
+- `paintPunish()` caduca lo vencido cada segundo mientras haya alguna activa, al
+  arrancar y al volver a la app: resta `min(punishXp, EXP total)` con
+  `grantXp(−n, { k: 'penalty' })`. No mira el inicio del nivel, así que
+  **puede bajar de nivel**; nunca por debajo de 0. No se devuelve.
+- *Cumplida* la marca como `done` sin coste.
+- `base` es lo que ya estaba fallado al activarla (o al actualizar a la 2.11.0):
+  eso no castiga.
+
+Las misiones viejas se descartan al sanear pasados 120 días.
 
 ### Días en blanco (2.6.0)
 

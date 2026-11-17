@@ -5,7 +5,7 @@
    ============================================================ */
 /* Este número tiene que coincidir con VERSION en js/utils.js. Si se
    desincronizan, la pantalla de Ajustes lo avisa en lugar de callarse. */
-const CACHE = 'habitos-v2.10.7';
+const CACHE = 'habitos-v2.11.2';
 /* Todas las apps de alexlobar.github.io comparten el almacén de cachés:
    al actualizar, sólo se borran las de esta app (las que empiezan así). */
 const PREFIX = 'habitos-v';
@@ -24,7 +24,12 @@ const ASSETS = [
   './js/store.js',
   './js/stats.js',
   './js/ui.js',
-  './js/app.js'
+  './js/app.js',
+  // Sonidos e imagen del Sistema (2.11.0): pequeños, y así suenan sin conexión.
+  './sonidos/okiro.mp3',
+  './sonidos/sistema.mp3',
+  './sonidos/subida-nivel.mp3',
+  './img/estatua.jpg'
 ];
 
 self.addEventListener('install', function (event) {

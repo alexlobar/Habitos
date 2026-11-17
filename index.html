@@ -3,7 +3,7 @@
      permite detectar que el navegador está sirviendo un index.html de una
      versión y unos .js de otra: esa mezcla dejaba la app pintada pero sin
      un solo botón que respondiera. -->
-<html lang="es" data-theme="dark" data-build="2.10.7">
+<html lang="es" data-theme="dark" data-build="2.11.2">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -741,6 +741,18 @@
               <div class="btn-row">
                 <button type="button" class="btn btn--danger" id="btnStreakPenalty">Aplicar −25 EXP</button>
               </div>
+
+              <!-- Misión de castigo (2.11.0): el interruptor; el resto, en Ajustes. -->
+              <div class="field-row streakpen__punish">
+                <span class="field-row__text">
+                  <span id="punishLabel">Misión de castigo</span>
+                  <span class="field-row__hint" id="punishHint">—</span>
+                </span>
+                <button type="button" class="switch" id="setPunishOn"
+                        role="switch" aria-checked="true" aria-labelledby="punishLabel">
+                  <span class="switch__thumb"></span>
+                </button>
+              </div>
             </div>
           </details>
 
@@ -1085,7 +1097,7 @@
           <div class="field-row">
             <span class="field-row__text">
               <span id="sysSoundLabel">Sonido del Sistema</span>
-              <span class="field-row__hint">Un aviso corto al abrirse cada ventana del Sistema y un «tic» por letra al escribirse.</span>
+              <span class="field-row__hint">Los sonidos de Solo Leveling: al despertar la app, al abrirse cada ventana del Sistema y al subir de nivel.</span>
             </span>
             <button type="button" class="switch" id="setSysSound"
                     role="switch" aria-checked="false" aria-labelledby="sysSoundLabel">
@@ -1115,6 +1127,50 @@
             </select>
           </div>
         </div>
+        </details>
+
+        <!-- Misión de castigo (2.11.0): cuándo salta, cuánto dura, cuánto resta
+             y la lista de castigos. El interruptor está en el Sistema. -->
+        <details class="card fold" data-fold="set-punish">
+          <summary class="fold__head"><h2 class="fold__title">Misión de castigo</h2></summary>
+          <div class="fold__body">
+          <p class="card__text">
+            Al fallar hábitos a evitar, el Sistema te pone un castigo físico con cuenta atrás.
+            Si lo cumples a tiempo no pasa nada; si no, pierdes EXP (y puedes bajar de nivel).
+            Se enciende y se apaga en el Sistema, en <em>Penalización por racha</em>.
+          </p>
+          <div class="field-row">
+            <span class="field-row__text">
+              <label for="setPunishFrom">Cuándo salta</label>
+              <span class="field-row__hint">Si vuelves a caer ese día, salta otra con el castigo multiplicado (×2, ×3…).</span>
+            </span>
+            <select id="setPunishFrom" class="input input--select field-row__controls">
+              <option value="1">Al fallar 1 hábito a evitar</option>
+              <option value="2">Al fallar 2 en el mismo día</option>
+              <option value="3">Al fallar 3 en el mismo día</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text"><label for="setPunishMins">Tiempo para cumplirlo</label></span>
+            <select id="setPunishMins" class="input input--select field-row__controls">
+              <option value="10">10 minutos</option>
+              <option value="15">15 minutos</option>
+              <option value="30">30 minutos</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text"><label for="setPunishXp">Si no lo cumples</label></span>
+            <select id="setPunishXp" class="input input--select field-row__controls">
+              <option value="25">−25 EXP</option>
+              <option value="50">−50 EXP</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field__label" for="setPunishList">Castigos (uno por línea; sale uno al azar)</label>
+            <textarea id="setPunishList" class="input punish-list" rows="5" spellcheck="false"></textarea>
+            <p class="field__hint">Empieza cada uno por la cantidad, así se puede multiplicar: «20 flexiones», «60 segundos de plancha».</p>
+          </div>
+          </div>
         </details>
 
         <details class="card fold" data-fold="set-today">
@@ -1728,6 +1784,18 @@
     </div>
   </div>
 
+  <!-- Misión de castigo en marcha (2.11.0): cuenta atrás roja, en cualquier
+       pantalla, con el botón para darla por cumplida. -->
+  <div class="punish-bar" id="punishBar" role="region" aria-label="Misión de castigo" hidden>
+    <img class="punish-bar__img" src="img/estatua.jpg" alt="" aria-hidden="true">
+    <div class="punish-bar__info">
+      <p class="punish-bar__tag" id="punishTag">Misión de castigo</p>
+      <p class="punish-bar__task" id="punishTask">—</p>
+    </div>
+    <p class="punish-bar__time" id="punishTime" aria-live="off">15:00</p>
+    <button type="button" class="btn punish-bar__done" id="btnPunishDone">Cumplida</button>
+  </div>
+
   <!-- Temporizador en marcha (2.8.0). Flota sobre la barra de navegación
        mientras corre, en cualquier sección. -->
   <div class="timer-bar" id="timerBar" role="region" aria-label="Temporizador" hidden>
@@ -1810,10 +1878,17 @@
 
   <!-- Aviso de subida de nivel. Vive fuera de las vistas porque se
        superpone a todo; lo abre y lo cierra UI.showLevelUp(). -->
+  <!-- La estatua sola, a pantalla completa, antes del aviso de castigo (2.11.1). -->
+  <div class="statue-flash" id="statueFlash" hidden aria-hidden="true">
+    <img class="statue-flash__img" src="img/estatua.jpg" alt="">
+  </div>
+
   <div class="levelup" id="levelUp" hidden aria-live="assertive">
     <div class="levelup__panel">
       <span class="levelup__corner levelup__corner--tl" aria-hidden="true"></span>
       <span class="levelup__corner levelup__corner--br" aria-hidden="true"></span>
+      <!-- La estatua (2.11.0): solo en las ventanas de la misión de castigo. -->
+      <img class="levelup__img" id="levelUpImg" src="img/estatua.jpg" alt="" aria-hidden="true" hidden>
       <p class="levelup__tag">Sistema</p>
       <p class="levelup__title" id="levelUpTitle">Subida de nivel</p>
       <p class="levelup__level" id="levelUpLevel">1</p>

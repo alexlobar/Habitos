@@ -146,6 +146,11 @@
         // Una línea nueva en el registro: solo cambia el Sistema.
         dirty.progress = true;
         break;
+      case 'punish:change':
+        // Misión de castigo nueva o cerrada (2.11.0): la barra la pinta
+        // paintPunish(); aquí solo la tarjeta del Sistema.
+        dirty.progress = true;
+        break;
       case 'game:points':
       case 'game:achievement':
       case 'game:streak':
@@ -328,6 +333,7 @@
     syncAvoidXp();
     syncGoals();
     syncAttrRanks();
+    syncPunish();                         // fallos de hoy en hábitos a evitar (2.11.0)
 
     St.earnedAchievements(today).forEach(function (id) {
       if (S.unlockAchievement(id)) {
@@ -776,6 +782,98 @@
       if (!m) return;
       grantXp(-m, { k: 'penalty', n: 'Penalización manual por perder la racha' });
       UI.showStreakPenalty(m, 0, today, true);
+    });
+  }
+
+  /* ── Misión de castigo (2.11.0) ───────────────────────────
+     Al fallar ese día tantos hábitos a evitar como diga Ajustes (2 de
+     entrada), salta un castigo físico al azar de tu lista con cuenta atrás.
+     Cada hábito más que falles ese día lanza otro, multiplicado (×2, ×3…).
+     Cumplido a tiempo, nada; si caduca, resta EXP y puede bajar de nivel.
+     Si quitas el fallo que lo lanzó, la misión se cancela sin coste.
+     Se guarda la hora de caducidad, así que con la app cerrada sigue
+     contando y, si caducó, se cobra al volver. ─────────────────────────── */
+
+  let punishTimer = null;
+
+  /** Crea el día de castigos. El primero de todos (al actualizar) empieza
+      contando los fallos que ya hubiera, para no castigar lo de antes. */
+  function ensurePunishDay() {
+    if (S.getPunishDay(today)) return;
+    const primeraVez = !Object.keys(S.getState().punish).length;
+    S.startPunishDay(today, primeraVez ? St.avoidSlipCount(today) : 0);
+  }
+
+  /** "40 sentadillas" → { n: 40, what: 'sentadillas' }. */
+  function parseCastigo(txt) {
+    const m = /^(\d+)\s+(.+)$/.exec(String(txt).trim());
+    return m ? { n: Number(m[1]), what: m[2] } : { n: 0, what: String(txt).trim() };
+  }
+
+  function syncPunish() {
+    const s = S.getSettings();
+    if (!s.punishOn) { paintPunish(); return; }
+    const dia = S.getPunishDay(today) || S.startPunishDay(today, 0);
+    const fallados = Math.max(0, St.avoidSlipCount(today) - dia.base);
+    const tocan = Math.max(0, fallados - s.punishFrom + 1);
+    const vivas = dia.list.filter(function (m) { return m.status !== 'cancelled'; });
+
+    if (tocan > vivas.length) {
+      for (let k = vivas.length + 1; k <= tocan; k++) {
+        const c = parseCastigo(s.punishList[Math.floor(Math.random() * s.punishList.length)]);
+        const ahora = Date.now();
+        const m = S.addPunish(today, {
+          id: U.uid('p'), at: ahora, task: c.what + (c.n ? '' : (k > 1 ? ' (×' + k + ')' : '')),
+          reps: c.n * k, deadline: ahora + s.punishMins * 60000, status: 'active', xp: 0
+        });
+        if (!m) continue;
+        S.addLog({ k: 'punish', xp: 0, n: 'Misión de castigo: ' + UI.punishLabel(m) + ' en ' + s.punishMins + ' min' });
+        UI.showPunish(m, k, s.punishXp);
+        if (s.effects) UI.buzz([200, 100, 200, 100, 400]);
+      }
+    } else if (tocan < vivas.length) {
+      // Se ha quitado un fallo: se cancelan las últimas que sigan en marcha.
+      let sobran = vivas.length - tocan;
+      vivas.slice().reverse().forEach(function (m) {
+        if (sobran <= 0 || m.status !== 'active') return;
+        S.setPunishStatus(today, m.id, 'cancelled');
+        sobran--;
+        UI.toast('Misión de castigo cancelada: ya no cuenta ese fallo.', { icon: '↩' });
+      });
+    }
+    paintPunish();
+  }
+
+  /** Caduca lo que haya pasado de hora y pinta la barra; el tic, solo si hay. */
+  function paintPunish() {
+    const ahora = Date.now();
+    S.getActivePunish().forEach(function (x) {
+      if (x.m.deadline > ahora) return;
+      // Puede bajar de nivel, pero no de 0 EXP.
+      const n = Math.min(S.getSettings().punishXp, S.getGame().points);
+      S.setPunishStatus(x.dateKey, x.m.id, 'failed', n);
+      if (n) grantXp(-n, { k: 'penalty', d: x.dateKey, n: 'Castigo no cumplido: ' + UI.punishLabel(x.m) });
+      else S.addLog({ k: 'penalty', xp: 0, d: x.dateKey, n: 'Castigo no cumplido: ' + UI.punishLabel(x.m) });
+      UI.showPunishResult(x.m, false, n);
+    });
+    const activas = S.getActivePunish();
+    UI.renderPunishBar(activas, ahora);
+    if (activas.length && punishTimer === null) punishTimer = setInterval(paintPunish, 1000);
+    if (!activas.length && punishTimer !== null) { clearInterval(punishTimer); punishTimer = null; }
+  }
+
+  /** «Cumplida»: la que antes caduca, tras confirmarlo. */
+  function completePunish() {
+    const x = S.getActivePunish()[0];
+    if (!x) return;
+    UI.sysConfirm({ title: 'Verificación del Sistema', yes: 'Sí, cumplido', danger: false,
+      text: '¿Has hecho ' + UI.punishLabel(x.m) + '? El Sistema confía en ti.' }, function () {
+      const y = S.getActivePunish().filter(function (z) { return z.m.id === x.m.id; })[0];
+      if (!y) return;                     // caducó mientras confirmabas
+      S.setPunishStatus(y.dateKey, y.m.id, 'done', 0);
+      S.addLog({ k: 'punish', xp: 0, d: y.dateKey, n: 'Castigo cumplido: ' + UI.punishLabel(y.m) });
+      UI.showPunishResult(y.m, true, 0);
+      paintPunish();
     });
   }
 
@@ -1780,6 +1878,7 @@
     weekAnchor = key;
     viewPeriod = U.startOfMonth(U.fromKey(key));
     S.ensureLogStart();          // el 1 de enero de 2027 empieza el registro
+    ensurePunishDay();           // día nuevo de castigos (2.11.0)
     dirty.all = true;
     dirty.economy = true;        // ayer acaba de cerrarse, y quizá una semana
     scheduleFlush();
@@ -2516,6 +2615,8 @@
     });
     els.setSysSound.addEventListener('click', function () {
       S.setSettings({ sysSound: !S.getSettings().sysSound });
+      // Al encenderlo suena el del Sistema (2.11.2): así se comprueba al momento.
+      if (S.getSettings().sysSound) UI.playFile('sistema');
     });
     els.setBlankPenalty.addEventListener('click', function () {
       const on = !S.getSettings().blankPenalty;
@@ -2562,6 +2663,37 @@
     toggle(els.setStreakPenalty, 'streakPenalty');
     els.btnStreakPenalty.addEventListener('click', manualStreakPenalty);
     toggle(els.setRankAccent, 'rankAccent');
+    // Misión de castigo (2.11.0): interruptor en el Sistema, reglas en Ajustes.
+    els.setPunishOn.addEventListener('click', function () {
+      const on = !S.getSettings().punishOn;
+      els.setPunishOn.setAttribute('aria-checked', on ? 'true' : 'false');
+      if (on) {
+        // Lo ya fallado hoy no cuenta: empieza a vigilar desde ahora.
+        S.setPunishBase(today, St.avoidSlipCount(today));
+      } else {
+        S.getActivePunish().forEach(function (x) { S.setPunishStatus(x.dateKey, x.m.id, 'cancelled'); });
+      }
+      S.setSettings({ punishOn: on });
+      paintPunish();
+      UI.toast(on ? 'Misión de castigo activada: cuenta desde ahora.' : 'Misión de castigo desactivada.',
+               { icon: on ? '⚠' : '◈' });
+    });
+    els.btnPunishDone.addEventListener('click', completePunish);
+    els.setPunishFrom.addEventListener('change', function () {
+      S.setSettings({ punishFrom: Number(els.setPunishFrom.value) });
+    });
+    els.setPunishMins.addEventListener('change', function () {
+      S.setSettings({ punishMins: Number(els.setPunishMins.value) });
+    });
+    els.setPunishXp.addEventListener('change', function () {
+      S.setSettings({ punishXp: Number(els.setPunishXp.value) });
+    });
+    els.setPunishList.addEventListener('change', function () {
+      const lineas = els.setPunishList.value.split('\n')
+        .map(function (l) { return l.trim(); }).filter(Boolean);
+      S.setSettings({ punishList: lineas.length ? lineas : S.PUNISH_LIST.slice() });
+      UI.toast('Lista de castigos guardada (' + (lineas.length || S.PUNISH_LIST.length) + ').', { icon: '✓' });
+    });
     els.setSplashSecs.addEventListener('change', function () {
       S.setSettings({ splashSecs: Number(els.setSplashSecs.value) });
     });
@@ -2608,6 +2740,7 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
       refreshDate();
+      paintPunish();             // un castigo pudo caducar mientras no mirabas
       // Si la app llevaba abierta de fondo desde ayer, las misiones del día.
       setTimeout(maybeDailyMissions, 400);
     });
@@ -2796,6 +2929,7 @@
     // El registro del Sistema arranca el 1 de enero de 2027 (2.10.1): el
     // primer día que toque, antes de cobrar nada, se apunta la EXP de partida.
     S.ensureLogStart();
+    ensurePunishDay();                    // antes de contar fallos (2.11.0)
     syncProgressState();
     syncEconomy();
     scheduleMidnight();

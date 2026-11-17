@@ -252,6 +252,13 @@ HT.stats = (function () {
     return S.getHabitsForDate(dateKey).filter(isAvoid);
   }
 
+  /** Cuántos hábitos a evitar distintos se han fallado un día (2.11.0). */
+  function avoidSlipCount(dateKey) {
+    return avoidHabitsFor(dateKey).filter(function (h) {
+      return slipsOf(h, S.getLog(h.id, dateKey)) > 0;
+    }).length;
+  }
+
   /** Resumen de un día: cuántos hábitos tocaban y cuántos se cumplieron. */
   function dayStats(dateKey) {
     const habits = doHabitsFor(dateKey);
@@ -2169,7 +2176,7 @@ HT.stats = (function () {
     moodSummary: moodSummary,
     timeUnitFactor: timeUnitFactor, hasTimer: hasTimer, timerGoalMinutes: timerGoalMinutes,
     DAY_GRADES: DAY_GRADES, dayGrade: dayGrade, attrGrade: attrGrade, GRADE_ORDER: GRADE_ORDER,
-    streakBrokenOn: streakBrokenOn, daysWithSystem: daysWithSystem,
+    streakBrokenOn: streakBrokenOn, daysWithSystem: daysWithSystem, avoidSlipCount: avoidSlipCount,
     goalKind: goalKind, goalUnit: goalUnit, goalProgress: goalProgress,
     forecastMax: forecastMax, idealDailyXp: idealDailyXp,
 
