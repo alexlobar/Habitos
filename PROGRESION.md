@@ -5,7 +5,7 @@ logros y las rachas. El `README.md` lo resume; esto es el detalle, pensado para
 consultarlo cuando haya que tocar la curva, añadir una recompensa o entender por
 qué una racha se ha roto.
 
-Versión documentada: **2.11.2** · esquema de datos **v20**.
+Versión documentada: **2.14.0** · esquema de datos **v21**.
 
 Todas las cuentas viven en `js/stats.js`. Ninguna vista las repite: piden el
 dato y pintan lo que reciben.
@@ -92,6 +92,7 @@ los bonos se redondean con `round5()`.
 | Cumplir una misión semanal (2.6.0) | **50** |
 | Cumplir las tres misiones de la semana | **+50** extra |
 | Día que acaba en blanco (2.6.0) | **−25**, nunca por debajo del inicio de tu nivel; se devuelve si lo rellenas |
+| Hacer una tarea suelta (2.14.0) | **10**, solo las 5 primeras de cada día; se devuelve al desmarcarla o borrarla |
 
 Las misiones y los días en blanco tienen su propia sección más abajo (11).
 
@@ -688,6 +689,24 @@ tocan    = max(0, fallados − punishFrom + 1)  ← con umbral 2: 2 fallos → 1
   eso no castiga.
 
 Las misiones viejas se descartan al sanear pasados 120 días.
+
+**Castigo mayor** (2.13.0). `syncMajorPunish()`: si `St.dayStats(hoy).slips`
+llega a `avoidTotal` (HP a cero) y supera la `base`, lanza una vez al día una
+misión con `major: true`: toda la lista de castigos, `max(30, punishMins × 2)`
+minutos y, si caduca, `punishXp × 2` de EXP (también puede bajar de nivel, nunca
+de 0). No cuenta entre los castigos normales y se cancela si el HP vuelve a
+subir. Se apaga con `settings.punishMajor`.
+
+### Tareas sueltas (2.14.0)
+
+Cosas de una vez que se apuntan en Hoy («Llamar al médico»). Hacer una da
+**10 EXP** (`S.TASK_XP`), pero solo **las 5 primeras de cada día** pagan
+(`S.TASK_DAY_CAP`): así no se puede subir de nivel apuntando tareas de
+relleno. Cada tarea guarda lo que pagó de verdad (`xp`, 0 si se pasó del tope)
+y eso mismo vuelve al desmarcarla o borrarla, por `grantXp()` como todo, con
+`k: 'task'` en el registro. **No cuentan** para rachas, la nota del día, HP/MP,
+los bonos ni los días en blanco: no son hábitos. Las que no se hacen pasan al
+día siguiente diciendo desde cuándo están.
 
 ### Días en blanco (2.6.0)
 

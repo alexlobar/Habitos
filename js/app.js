@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    app.js — Arranque y orquestación: conecta los eventos del
    usuario con el store, reparte puntos, programa recordatorios
    y exporta datos. Es el único módulo que conoce a los demás.
@@ -146,6 +146,10 @@
         // Una línea nueva en el registro: solo cambia el Sistema.
         dirty.progress = true;
         break;
+      case 'task:change':
+        // Tareas sueltas (2.14.0): solo su tarjeta, que pinta renderDayExtras.
+        dirty.extras = true;
+        break;
       case 'punish:change':
         // Misión de castigo nueva o cerrada (2.11.0): la barra la pinta
         // paintPunish(); aquí solo la tarjeta del Sistema.
@@ -258,9 +262,17 @@
     if (afterDone && !beforeDone) {
       UI.pulse(habit.id);
       if (effects) UI.buzz(25);
+      // El sonido de subir de nivel con cada hábito cumplido (2.13.1).
+      UI.playFile('nivel', 'sndHabit');
+      // La hora a la que se cumple (2.14.0): solo lo de hoy, que es cuando
+      // la hora de marcar es la de hacerlo. Corregir un día pasado no la toca.
+      if (dateKey === today) {
+        const ahora = new Date();
+        S.setDoneTime(habit.id, dateKey, ahora.getHours() * 60 + ahora.getMinutes());
+      }
       // La EXP ganada vuela a la chapa (2.9.2). Lleva los bonos del día si
       // este hábito los ha cambiado, que es lo que de verdad ha sumado.
-      if (effects && delta > 0) UI.floatXp(habit.id, delta);
+      if (effects && S.getSettings().xpFly && delta > 0) UI.floatXp(habit.id, delta);
 
       const streak = St.currentStreak(habit, today);
       if (streak >= 3) {
@@ -269,11 +281,47 @@
       }
     }
 
+    // Desmarcado: la hora ya no vale.
+    if (beforeDone && !afterDone) S.setDoneTime(habit.id, dateKey, null);
+
     // Día perfecto (2.9.3): ventana del Sistema "Misión diaria completada".
     // Sin efectos, el aviso de siempre (lo decide la UI).
     if (afterPerfect && !beforePerfect) UI.showPerfectDay(dateKey, today);
 
     syncProgressState();
+  }
+
+  /* ── Tareas sueltas (2.14.0) ──────────────────────────────
+     Cosas de una vez: +10 EXP al hacerlas, como mucho 5 al día (la sexta se
+     marca igual, pero no suma). Desmarcar o borrar una hecha devuelve lo que
+     pagó, como al desmarcar un hábito. No cuentan para rachas ni HP/MP. ─── */
+
+  function findTask(id) {
+    return S.getTasks().filter(function (k) { return k.id === id; })[0] || null;
+  }
+
+  function toggleTask(id) {
+    const k = findTask(id);
+    if (!k) return;
+    if (!k.done) {
+      const cobradas = S.getTasks().filter(function (x) { return x.done === today && x.xp > 0; }).length;
+      const xp = cobradas < S.TASK_DAY_CAP ? S.TASK_XP : 0;
+      S.setTaskDone(id, today, xp);
+      UI.playFile('nivel', 'sndHabit');
+      if (S.getSettings().effects) UI.buzz(25);
+      if (xp) grantXp(xp, { k: 'task', d: today, n: 'Tarea: ' + k.text });
+      else UI.toast('Hecha. Hoy ya has cobrado ' + S.TASK_DAY_CAP + ' tareas: esta no suma EXP.', { icon: '✓' });
+    } else {
+      if (k.xp) grantXp(-k.xp, { k: 'task', d: k.done, n: 'Tarea desmarcada: ' + k.text });
+      S.setTaskDone(id, null, 0);
+    }
+  }
+
+  function removeTask(id) {
+    const k = findTask(id);
+    if (!k) return;
+    if (k.xp) grantXp(-k.xp, { k: 'task', d: k.done, n: 'Tarea borrada: ' + k.text });
+    S.deleteTask(id);
   }
 
   /**
@@ -816,7 +864,8 @@
     const dia = S.getPunishDay(today) || S.startPunishDay(today, 0);
     const fallados = Math.max(0, St.avoidSlipCount(today) - dia.base);
     const tocan = Math.max(0, fallados - s.punishFrom + 1);
-    const vivas = dia.list.filter(function (m) { return m.status !== 'cancelled'; });
+    // El castigo mayor va aparte: no cuenta entre los normales (2.13.0).
+    const vivas = dia.list.filter(function (m) { return !m.major && m.status !== 'cancelled'; });
 
     if (tocan > vivas.length) {
       for (let k = vivas.length + 1; k <= tocan; k++) {
@@ -841,7 +890,41 @@
         UI.toast('Misión de castigo cancelada: ya no cuenta ese fallo.', { icon: '↩' });
       });
     }
+    syncMajorPunish(s, dia);
     paintPunish();
+  }
+
+  /* Castigo mayor (2.13.0): HP a cero —has caído hoy en todos tus hábitos a
+     evitar— lanza, una vez al día, toda tu lista de castigos de golpe, con
+     el doble de tiempo (30 min como mínimo) y el doble de EXP en juego. Si
+     deshaces un fallo y el HP vuelve a subir, se cancela sin coste. Lo que
+     ya estaba fallado al activar los castigos (la base) no lo dispara. */
+  function majorXp(s) { return s.punishXp * 2; }
+
+  function syncMajorPunish(s, dia) {
+    const d = St.dayStats(today);
+    const hpCero = s.punishMajor && d.avoidTotal > 0 && d.slips >= d.avoidTotal && d.slips > dia.base;
+    const mayores = dia.list.filter(function (m) { return m.major && m.status !== 'cancelled'; });
+
+    if (hpCero && !mayores.length) {
+      const items = s.punishList.slice();
+      const mins = Math.max(30, s.punishMins * 2);
+      const ahora = Date.now();
+      const m = S.addPunish(today, {
+        id: U.uid('p'), at: ahora, task: items.join(' + '), reps: 0, major: true,
+        deadline: ahora + mins * 60000, status: 'active', xp: 0
+      });
+      if (!m) return;
+      S.addLog({ k: 'punish', xp: 0, n: 'HP agotado · castigo mayor en ' + mins + ' min: ' + items.join(', ') });
+      UI.showPunishMajor(m, majorXp(s), items);
+      if (s.effects) UI.buzz([400, 120, 400, 120, 700]);
+    } else if (!hpCero) {
+      mayores.forEach(function (m) {
+        if (m.status !== 'active') return;
+        S.setPunishStatus(today, m.id, 'cancelled');
+        UI.toast('Castigo mayor cancelado: el HP ya no está a cero.', { icon: '↩' });
+      });
+    }
   }
 
   /** Caduca lo que haya pasado de hora y pinta la barra; el tic, solo si hay. */
@@ -849,8 +932,9 @@
     const ahora = Date.now();
     S.getActivePunish().forEach(function (x) {
       if (x.m.deadline > ahora) return;
-      // Puede bajar de nivel, pero no de 0 EXP.
-      const n = Math.min(S.getSettings().punishXp, S.getGame().points);
+      // Puede bajar de nivel, pero no de 0 EXP. El mayor cuesta el doble (2.13.0).
+      const coste = x.m.major ? majorXp(S.getSettings()) : S.getSettings().punishXp;
+      const n = Math.min(coste, S.getGame().points);
       S.setPunishStatus(x.dateKey, x.m.id, 'failed', n);
       if (n) grantXp(-n, { k: 'penalty', d: x.dateKey, n: 'Castigo no cumplido: ' + UI.punishLabel(x.m) });
       else S.addLog({ k: 'penalty', xp: 0, d: x.dateKey, n: 'Castigo no cumplido: ' + UI.punishLabel(x.m) });
@@ -1553,8 +1637,10 @@
       // Un hábito nuevo no tiene días pasados que devolver: su dificultad
       // vale desde hoy mismo.
       if (data.xpValue) data.xp = [{ from: today, xp: data.xpValue }];
-      S.addHabit(data);
-      UI.toast('Hábito creado.', { type: 'success', icon: '✓' });
+      const nuevo = S.addHabit(data);
+      // «Nueva misión registrada» (2.12.0), o el aviso de siempre si está apagada.
+      if (nuevo && S.getSettings().newHabitWin) UI.showNewHabit(nuevo);
+      else UI.toast('Hábito creado.', { type: 'success', icon: '✓' });
     }
 
     UI.closeModal();
@@ -2663,6 +2749,69 @@
     toggle(els.setStreakPenalty, 'streakPenalty');
     els.btnStreakPenalty.addEventListener('click', manualStreakPenalty);
     toggle(els.setRankAccent, 'rankAccent');
+    // Detalles del Sistema (2.12.0).
+    toggle(els.setHabitRank, 'habitRank');
+    toggle(els.setXpFly, 'xpFly');
+    toggle(els.setCountUp, 'countUp');
+    toggle(els.setManaDust, 'manaDust');
+    toggle(els.setNewHabitWin, 'newHabitWin');
+    // 2.13.0: HP/MP, castigo mayor y cada sonido por separado.
+    toggle(els.setHpMp, 'hpMp');
+    toggle(els.setPunishMajor, 'punishMajor');
+    toggle(els.setSndWake, 'sndWake');
+    toggle(els.setSndWindows, 'sndWindows');
+    toggle(els.setSndStatus, 'sndStatus');
+    toggle(els.setSndLevel, 'sndLevel');
+    toggle(els.setSndHabit, 'sndHabit');
+    toggle(els.setSndPunish, 'sndPunish');
+    // 2.14.0: cabecera que se encoge, rejilla mini y tareas sueltas.
+    toggle(els.setShrinkHeader, 'shrinkHeader');
+    toggle(els.setMiniGrid, 'miniGrid');
+    toggle(els.setShowTasks, 'showTasks');
+    els.taskForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (S.addTask(els.taskInput.value)) els.taskInput.value = '';
+    });
+    els.taskList.addEventListener('click', function (e) {
+      const check = e.target.closest('[data-task-check]');
+      const del = e.target.closest('[data-task-del]');
+      if (check) toggleTask(check.dataset.taskCheck);
+      else if (del) removeTask(del.dataset.taskDel);
+    });
+    // La cabecera encogida: tocarla sube arriba del todo.
+    els.miniLevel.addEventListener('click', function () {
+      window.scrollTo({ top: 0, behavior: UI.motionOk() ? 'smooth' : 'auto' });
+    });
+    // ▶ escucha cada sonido aunque esté apagado, para elegir con el oído.
+    els.sndList.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-snd-test]');
+      if (b) UI.playFile(b.dataset.sndTest, null, true);
+    });
+    els.setAppBadge.addEventListener('click', function () {
+      S.setSettings({ appBadge: !S.getSettings().appBadge });
+      UI.syncAppBadge(today);
+    });
+
+    // Ajustes plegados (2.12.0): la chincheta fija un apartado arriba y
+    // abierto. El toque no debe abrir ni cerrar el apartado, y un apartado
+    // fijado no se pliega.
+    els.views.settings.addEventListener('click', function (e) {
+      const pin = e.target.closest('[data-pin]');
+      if (pin) {
+        e.preventDefault();
+        e.stopPropagation();
+        const fijados = S.getSettings().pinnedFolds.slice();
+        const i = fijados.indexOf(pin.dataset.pin);
+        if (i >= 0) fijados.splice(i, 1); else fijados.push(pin.dataset.pin);
+        S.setSettings({ pinnedFolds: fijados });
+        UI.renderSettingsFolds(S.getSettings());       // ya, sin esperar al repintado
+        pin.focus();
+        if (i < 0) pin.closest('details').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        return;
+      }
+      const cabeza = e.target.closest('details.fold--set.is-pinned > summary');
+      if (cabeza) e.preventDefault();
+    });
     // Misión de castigo (2.11.0): interruptor en el Sistema, reglas en Ajustes.
     els.setPunishOn.addEventListener('click', function () {
       const on = !S.getSettings().punishOn;

@@ -117,7 +117,16 @@ HT.ui = (function () {
       'levelUpBar', 'levelUpBarFill', 'setSysScan', 'sysScan', 'btnStatusShare',
       'streakPenCard', 'streakPenCount', 'setStreakPenalty', 'streakPenInfo', 'btnStreakPenalty',
       'habitGrade', 'habitAnalysis', 'stDays',
-      'levelUpImg', 'statueFlash', 'punishBar', 'punishTag', 'punishTask', 'punishTime', 'btnPunishDone',
+      'levelUpImg', 'statueFlash', 'punishBar',
+      // Detalles del Sistema (2.12.0).
+      'setHabitRank', 'setXpFly', 'setCountUp', 'setManaDust', 'setAppBadge', 'appBadgeHint', 'setNewHabitWin',
+      // 2.13.0: HP/MP, castigo mayor y sonidos uno por uno.
+      'hpmpHead', 'stHpMp', 'setHpMp', 'setPunishMajor', 'sndList',
+      // 2.14.0: tareas sueltas, cabecera que se encoge, rejilla mini y hora.
+      'taskCard', 'taskForm', 'taskInput', 'taskList', 'taskFoot', 'taskCount',
+      'setShrinkHeader', 'setMiniGrid', 'setShowTasks', 'miniLevel',
+      'hTimeCard', 'hTimeText', 'hTimeBars',
+      'setSndWake', 'setSndWindows', 'setSndStatus', 'setSndLevel', 'setSndHabit', 'setSndPunish', 'punishTag', 'punishTask', 'punishTime', 'btnPunishDone',
       'setPunishOn', 'punishHint', 'setPunishFrom', 'setPunishMins', 'setPunishXp', 'setPunishList', 'dayLock', 'dayLockIcon', 'dayLockTitle', 'dayLockHint', 'btnDayLock',
       'sysLogCard', 'sysLogCount', 'sysLogTotals', 'sysLogSources', 'sysLogList', 'sysLogEmpty', 'btnSysLogMore',
       'heatmap', 'yearScroll', 'yearGrid', 'monthLabel', 'streakList', 'achievementGrid',
@@ -316,8 +325,8 @@ HT.ui = (function () {
     const desde = Number(node.dataset.val);
     node.dataset.val = String(value);
     if (node._tween) { cancelAnimationFrame(node._tween); node._tween = null; }
-    if (!motionOk() || !isFinite(desde) || node.dataset.val === '' || desde === value ||
-        Math.abs(value - desde) > 100000) {
+    if (!motionOk() || !S.getSettings().countUp || !isFinite(desde) || node.dataset.val === '' ||
+        desde === value || Math.abs(value - desde) > 100000) {
       node.textContent = fmtNum.format(value);
       return;
     }
@@ -332,6 +341,53 @@ HT.ui = (function () {
     node._tween = requestAnimationFrame(paso);
     // Con la pestaña de fondo no hay fotogramas: que quede bien igualmente.
     setTimeout(function () { if (node.dataset.val === String(value)) node.textContent = fmtNum.format(value); }, dur + 200);
+  }
+
+  /**
+   * Cifras que suben contando (2.12.0): pone `text` en `node` y, con efectos
+   * y el ajuste encendido, hace subir desde 0 todos los números que lleve
+   * («60 / 450 EXP», «−25 EXP», «20 FLEXIONES»). Empieza a los `delay` ms.
+   * Al terminar (o si se corta) queda el texto exacto.
+   */
+  function countText(node, text, delay) {
+    const final = String(text);
+    if (node._count) { cancelAnimationFrame(node._count); node._count = null; }
+    clearTimeout(node._countEnd);
+    node.textContent = final;
+    if (!motionOk() || !S.getSettings().countUp) return;
+    const partes = final.split(/(\d[\d.]*)/);
+    // Solo enteros con puntos de millar («1.240»): una versión («v2.11.1») o
+    // una hora no se cuentan.
+    const raros = partes.some(function (p, i) { return i % 2 && !/^\d{1,3}(\.\d{3})*$/.test(p) && !/^\d+$/.test(p); });
+    if (raros) return;
+    const nums = partes.map(function (p, i) { return i % 2 ? Number(p.replace(/\./g, '')) : 0; });
+    if (!nums.some(function (n) { return n > 0; })) return;
+
+    const dur = 700;
+    const espera = delay || 0;
+    const pintar = function (k) {
+      node.textContent = partes.map(function (p, i) {
+        return i % 2 ? fmtNum.format(Math.round(nums[i] * k)) : p;
+      }).join('');
+    };
+    pintar(0);
+    let t0 = null;
+    const paso = function (now) {
+      if (t0 === null) t0 = now + espera;
+      const k = now < t0 ? 0 : Math.min(1, (now - t0) / dur);
+      pintar(1 - Math.pow(1 - k, 3));                   // frena al final
+      node._count = k < 1 ? requestAnimationFrame(paso) : null;
+    };
+    node._count = requestAnimationFrame(paso);
+    // Con la pestaña de fondo no hay fotogramas: que acabe bien igualmente.
+    node._countEnd = setTimeout(function () { stopCount(node, final); }, espera + dur + 300);
+  }
+
+  /** Corta la cuenta y deja el texto final. */
+  function stopCount(node, text) {
+    if (node._count) { cancelAnimationFrame(node._count); node._count = null; }
+    clearTimeout(node._countEnd);
+    node.textContent = text;
   }
 
   /**
@@ -419,9 +475,14 @@ HT.ui = (function () {
 
     rollText(els.levelNum, info.level);
     els.levelRankLetter.textContent = info.rank.letter;
+    // Cabecera encogida (2.14.0): el nivel cabe en una chapita al lado de la barra.
+    els.miniLevel.textContent = 'NV ' + info.level;
+    els.miniLevel.dataset.rank = info.rank.id;
     els.levelBadge.dataset.rank = info.rank.id;
     countTo(els.pointsValue, info.xp);
     paintRing(info);
+    syncAppBadge(todayKey);               // lo que falta hoy, en el icono (2.12.0)
+    paintHpMp(els.hpmpHead, day);         // HP y MP del día que miras (2.13.0)
     // Con el color del rango, al ascender cambia el de toda la app (2.10.4).
     if (S.getSettings().rankAccent) syncAccent(false);
     els.levelBadge.setAttribute(
@@ -858,10 +919,12 @@ HT.ui = (function () {
      Tocar la adelanta. Sin sonido propio: el del Sistema suena con el aviso. */
   let statueBusy = false;
 
-  function showStatue(done) {
+  function showStatue(done, major) {
     const box = els.statueFlash;
     statueBusy = true;
     box.classList.remove('is-open', 'is-leaving');
+    // Castigo mayor (2.13.0): más roja, temblando y un poco más larga.
+    box.classList.toggle('is-major', !!major);
     box.hidden = false;
     void box.offsetWidth;
     box.classList.add('is-open');
@@ -881,7 +944,7 @@ HT.ui = (function () {
         done();
       }, 420);
     };
-    tFin = setTimeout(fin, 2100);
+    tFin = setTimeout(fin, major ? 2800 : 2100);
     box.onclick = fin;
   }
 
@@ -917,7 +980,7 @@ HT.ui = (function () {
     // completa, y luego la ventana.
     if (w.statue && !w.statueShown) {
       w.statueShown = true;
-      showStatue(function () { openSysWindow(w); });
+      showStatue(function () { openSysWindow(w); }, w.statue === 'major');
       return;
     }
 
@@ -971,9 +1034,11 @@ HT.ui = (function () {
     const dTitulo = typeText(els.levelUpTitle, w.title, t0, twTimers, sonido);
     let fin = t0 + dTitulo;
     panel.classList.add('tw-waiting');
+    stopCount(els.levelUpLevel, w.big);
     twTimers.push(setTimeout(function () {
       panel.classList.remove('tw-waiting');
       if (conBarra) els.levelUpBarFill.style.setProperty('--pct', w.bar);
+      countText(els.levelUpLevel, w.big);            // la cifra grande sube contando (2.12.0)
     }, fin));
     if (w.chip) fin += typeText(els.levelUpRank, w.chip, fin + 120, twTimers, sonido) + 120;
     fin += typeText(els.levelUpHint, w.hint, fin + 120, twTimers, sonido) + 120;
@@ -986,6 +1051,7 @@ HT.ui = (function () {
       revealAll(panel);
       panel.classList.remove('tw-waiting', 'is-glitch');
       if (conBarra) els.levelUpBarFill.style.setProperty('--pct', w.bar);
+      stopCount(els.levelUpLevel, w.big);
     };
 
     clearTimeout(levelUpTimer);
@@ -994,7 +1060,7 @@ HT.ui = (function () {
     els.levelUp.classList.add('is-open');
     levelUpTimer = setTimeout(hideLevelUp, w.duration + fin);
 
-    sysSound(w.kind);
+    sysSound(w.soundKind || w.kind);
     if (w.confetti !== false) celebrate(w.confetti);
     buzz(w.kind === 'penalty' ? [120, 80, 120] : [30, 50, 30, 50, 60]);
   }
@@ -1011,21 +1077,38 @@ HT.ui = (function () {
   const SOUND_FILES = {
     okiro:   { src: 'sonidos/okiro.mp3',        from: 0.055 },   // al despertar la app
     sistema: { src: 'sonidos/sistema.mp3',      from: 0.417 },   // ventanas del Sistema
-    nivel:   { src: 'sonidos/subida-nivel.mp3', from: 0 }        // subida de nivel
+    // Subida de nivel y hábito cumplido (2.13.2): suena solo la primera mitad
+    // de lo que se oye (`cut`), con un desvanecido corto para no cortar en
+    // seco. `end` es donde se deja de oír: medido a mano y, si se puede, al cargar.
+    nivel:   { src: 'sonidos/subida-nivel.mp3', from: 0, end: 1.2, cut: 0.5 }
   };
   const audioEls = {};
+  const cutTimers = {};
   let soundsLoaded = false;
 
+  /** Pico de la señal, para medir con un umbral relativo. */
+  function peakOf(d) {
+    let pico = 0;
+    for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pico) pico = a; }
+    return pico;
+  }
   /** Segundo en que empieza a oírse: la primera muestra por encima del 5 % del pico, menos 10 ms. */
   function firstAudible(buf) {
     const d = buf.getChannelData(0);
-    let pico = 0;
-    for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pico) pico = a; }
-    const umbral = pico * 0.05;
+    const umbral = peakOf(d) * 0.05;
     for (let j = 0; j < d.length; j++) {
       if (Math.abs(d[j]) > umbral) return Math.max(0, j / buf.sampleRate - 0.01);
     }
     return 0;
+  }
+  /** Segundo en que deja de oírse: la última muestra por encima del 5 % del pico. */
+  function lastAudible(buf) {
+    const d = buf.getChannelData(0);
+    const umbral = peakOf(d) * 0.05;
+    for (let j = d.length - 1; j >= 0; j--) {
+      if (Math.abs(d[j]) > umbral) return j / buf.sampleRate;
+    }
+    return buf.duration;
   }
 
   function decodeAudio(ctx, data) {
@@ -1046,7 +1129,10 @@ HT.ui = (function () {
       fetch(SOUND_FILES[name].src)
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
         .then(function (data) { return decodeAudio(ctx, data); })
-        .then(function (buf) { SOUND_FILES[name].from = firstAudible(buf); })
+        .then(function (buf) {
+          SOUND_FILES[name].from = firstAudible(buf);
+          if (SOUND_FILES[name].cut) SOUND_FILES[name].end = lastAudible(buf);
+        })
         .catch(function () { /* se queda la cifra medida a mano */ });
     });
   }
@@ -1064,33 +1150,76 @@ HT.ui = (function () {
       let a = null;
       try { a = new Audio(); a.preload = 'auto'; } catch (e) { return; }
       audioEls[name] = a;
-      const directo = function () { a.src = SOUND_FILES[name].src; a.load(); };
-      if (!window.fetch || !window.URL || !URL.createObjectURL) { directo(); return; }
+      // Mientras llega la copia en memoria, el enlace normal: así un toque
+      // muy temprano (el ▶ de Ajustes) también suena. Se cambia solo si no
+      // está sonando, para no cortarlo.
+      a.src = SOUND_FILES[name].src;
+      a.load();
+      if (!window.fetch || !window.URL || !URL.createObjectURL) return;
       fetch(SOUND_FILES[name].src)
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
-        .then(function (blob) { a.src = URL.createObjectURL(blob); a.load(); })
-        .catch(directo);
+        .then(function (blob) {
+          const url = URL.createObjectURL(blob);
+          const cambiar = function () { a.src = url; a.load(); };
+          if (a.paused) cambiar(); else a.addEventListener('ended', cambiar, { once: true });
+        })
+        .catch(function () { /* se queda el enlace normal */ });
     });
     measureSilence();
   }
 
-  function playFile(name) {
-    if (!S.getSettings().sysSound || !SOUND_FILES[name]) return false;
+  /**
+   * Suena `name` si el sonido general está encendido y, si se da `key`, el
+   * de ese sonido en concreto (2.13.0: sndWake, sndWindows…). `force` (el
+   * botón ▶ de Ajustes) suena siempre, para escucharlo antes de elegir.
+   */
+  function playFile(name, key, force) {
+    const s = S.getSettings();
+    if (!SOUND_FILES[name]) return false;
+    if (!force && (!s.sysSound || (key && !s[key]))) return false;
     loadSounds();
     const a = audioEls[name];
     if (!a) return false;
+    clearInterval(cutTimers[name]);
+    try { a.volume = 1; } catch (e) { /* iPhone: el volumen no se toca */ }
     try { a.pause(); } catch (e) { /* nada */ }
     try { a.currentTime = SOUND_FILES[name].from; } catch (e) { /* aún sin datos: desde el principio */ }
     try {
       const p = a.play();
       if (p && p.catch) p.catch(function () { /* el navegador no deja: silencio */ });
+      if (SOUND_FILES[name].cut) cutSound(name, a);
       return true;
     } catch (e) { return false; }
+  }
+  /**
+   * Corta el sonido a su fracción `cut` de lo que se oye. Se mira la posición
+   * real (no un temporizador a ciegas, que se desfasa si tarda en arrancar) y
+   * los últimos 0,15 s bajan el volumen; donde el volumen no se puede tocar
+   * (iPhone), se para sin más.
+   */
+  function cutSound(name, a) {
+    const f = SOUND_FILES[name];
+    const corte = f.from + Math.max(0.2, (f.end - f.from) * f.cut);
+    const fundido = 0.15;
+    cutTimers[name] = setInterval(function () {
+      if (a.paused) { clearInterval(cutTimers[name]); return; }
+      const t = a.currentTime;
+      if (t >= corte) {
+        clearInterval(cutTimers[name]);
+        try { a.pause(); a.volume = 1; } catch (e) { /* nada */ }
+        return;
+      }
+      if (t >= corte - fundido) {
+        try { a.volume = Math.max(0, (corte - t) / fundido); } catch (e) { /* nada */ }
+      }
+    }, 20);
   }
   /** El sonido de una ventana: el de subir de nivel o el del Sistema. */
   function sysSound(kind) {
     if (kind === 'glitch') return;       // la interferencia del rango ya no suena
-    playFile(kind === 'level' ? 'nivel' : 'sistema');
+    if (kind === 'level') { playFile('nivel', 'sndLevel'); return; }
+    // Las ventanas del castigo (y la de «castigo superado») van con el suyo.
+    playFile('sistema', kind === 'punish' || kind === 'punishok' ? 'sndPunish' : 'sndWindows');
   }
 
   /**
@@ -1171,6 +1300,148 @@ HT.ui = (function () {
      La abre la chapa de nivel: nivel, rango, EXP del nivel, rachas, nota
      de hoy y los cinco atributos, y un botón al Sistema completo. ──────── */
 
+  /* Llamas de maná (2.12.0 como polvo; llamas desde la 2.13.1): hilos de
+     fuego azul que suben por detrás del contenido y ondean, con un resplandor
+     abajo. Se crean una vez por contenedor, con retrasos negativos para que
+     al abrir ya estén a medio camino. El CSS las esconde si el ajuste o los
+     efectos están apagados.
+     Desde la 2.13.3, con profundidad: al fondo el doble de llamas, muy
+     desenfocadas y tenues; delante, unas pocas líneas finas y nítidas de
+     energía que suben más deprisa. */
+  function manaDust(box, n) {
+    if (!box || $('.mana', box)) return;
+    const capa = el('div', { class: 'mana', 'aria-hidden': 'true' });
+    const fondo = el('div', { class: 'mana__far' });
+    const cerca = el('div', { class: 'mana__near' });
+    const azar = function (min, max) { return min + Math.random() * (max - min); };
+    for (let i = 0; i < n * 2; i++) {
+      const p = el('span');
+      p.style.setProperty('--x', azar(0, 100).toFixed(1) + '%');
+      p.style.setProperty('--w', Math.round(azar(8, 22)) + 'px');
+      p.style.setProperty('--h', Math.round(azar(60, 150)) + 'px');
+      p.style.setProperty('--d', azar(4, 7).toFixed(1) + 's');
+      p.style.setProperty('--f', azar(0.45, 0.95).toFixed(2) + 's');
+      p.style.setProperty('--delay', (-azar(0, 7)).toFixed(1) + 's');
+      p.style.setProperty('--dx', Math.round(azar(-15, 15)) + 'px');
+      fondo.appendChild(p);
+    }
+    for (let j = 0; j < Math.round(n / 2); j++) {
+      const l = el('span');
+      l.style.setProperty('--x', azar(3, 97).toFixed(1) + '%');
+      l.style.setProperty('--h', Math.round(azar(35, 95)) + 'px');
+      l.style.setProperty('--d', azar(2.6, 4.6).toFixed(1) + 's');
+      l.style.setProperty('--f', azar(0.6, 1.2).toFixed(2) + 's');
+      l.style.setProperty('--delay', (-azar(0, 5)).toFixed(1) + 's');
+      l.style.setProperty('--dx', Math.round(azar(-10, 10)) + 'px');
+      cerca.appendChild(l);
+    }
+    capa.appendChild(fondo);
+    capa.appendChild(cerca);
+    box.insertBefore(capa, box.firstChild);
+  }
+
+  /* ── Tareas sueltas (2.14.0) ──────────────────────────────
+     Solo en Hoy: las pendientes (de hoy o arrastradas de otros días, con
+     desde cuándo) y las hechas hoy, tachadas al final. ──────────────── */
+  function renderTasks(dateKey) {
+    const s = S.getSettings();
+    const hoy = U.todayKey();
+    const ver = s.showTasks && dateKey === hoy;
+    els.taskCard.hidden = !ver;
+    if (!ver) return;
+
+    const todas = S.getTasks();
+    const pendientes = todas.filter(function (k) { return !k.done; });
+    const hechas = todas.filter(function (k) { return k.done === hoy; });
+    const cobradas = hechas.filter(function (k) { return k.xp > 0; }).length;
+
+    els.taskList.textContent = '';
+    pendientes.concat(hechas).forEach(function (k) {
+      const li = el('li', { class: 'task' + (k.done ? ' is-done' : ''), 'data-id': k.id });
+      const chk = el('button', {
+        type: 'button', class: 'check-btn task__check', 'data-task-check': k.id,
+        'aria-pressed': k.done ? 'true' : 'false',
+        'aria-label': (k.done ? 'Desmarcar: ' : 'Hecha: ') + k.text
+      });
+      chk.appendChild(checkIcon());
+      li.appendChild(chk);
+      const txt = el('span', { class: 'task__text' });
+      txt.appendChild(el('span', { class: 'task__name', text: k.text }));
+      if (!k.done && k.day < hoy) {
+        const dias = U.daysBetween(k.day, hoy);
+        txt.appendChild(el('span', { class: 'task__since',
+          text: dias === 1 ? 'De ayer' : 'Desde el ' + U.formatShort(U.fromKey(k.day)) + ' · ' + dias + ' días' }));
+      }
+      li.appendChild(txt);
+      if (k.done) li.appendChild(el('span', { class: 'task__xp', text: k.xp ? '+' + k.xp : '+0' }));
+      li.appendChild(el('button', {
+        type: 'button', class: 'task__del', 'data-task-del': k.id,
+        'aria-label': 'Borrar la tarea: ' + k.text, title: 'Borrar', text: '✕'
+      }));
+      els.taskList.appendChild(li);
+    });
+
+    els.taskCount.textContent = pendientes.length
+      ? pendientes.length + (pendientes.length === 1 ? ' pendiente' : ' pendientes')
+      : hechas.length ? 'Todo hecho' : '';
+    els.taskFoot.textContent = cobradas >= S.TASK_DAY_CAP
+      ? 'Hoy ya has cobrado ' + S.TASK_DAY_CAP + ' tareas: las demás se marcan, pero no suman EXP.'
+      : '+' + S.TASK_XP + ' EXP cada una, hasta ' + S.TASK_DAY_CAP + ' al día. Lo que no hagas pasa a mañana.';
+  }
+
+  /* ── HP y MP del día (2.13.0) ─────────────────────────────
+     HP: hábitos a evitar de hoy en los que no has caído (empieza lleno y
+     baja con cada uno). MP: hábitos cumplidos (empieza vacío y se llena).
+     Sale de datos que ya existen: no toca la EXP ni guarda nada. Mismo
+     bloque en la cabecera (fino), la ventana de estado y el arranque. ──── */
+  function paintHpMp(box, day, desdeCero) {
+    if (!box) return;
+    if (!box.firstChild) {
+      box.setAttribute('role', 'group');
+      ['hp', 'mp'].forEach(function (k) {
+        const row = el('div', { class: 'hpmp__row hpmp__row--' + k });
+        row.appendChild(el('span', { class: 'hpmp__tag', 'aria-hidden': 'true', text: k.toUpperCase() }));
+        const bar = el('span', { class: 'hpmp__bar', 'aria-hidden': 'true' });
+        bar.appendChild(el('span', { class: 'hpmp__fill' }));
+        row.appendChild(bar);
+        row.appendChild(el('span', { class: 'hpmp__val', 'aria-hidden': 'true' }));
+        box.appendChild(row);
+      });
+    }
+    // Sobre 100 (2.13.4): HP pierde el mismo porcentaje por cada fallo (con
+    // 4 hábitos a evitar, 25 por fallo) y MP gana el suyo por cada cumplido.
+    const filas = [
+      { k: 'hp', n: Math.max(0, day.avoidTotal - day.slips), de: day.avoidTotal },
+      { k: 'mp', n: day.done, de: day.total }
+    ];
+    filas.forEach(function (f) {
+      f.max = f.de ? 100 : 0;
+      f.v = f.de ? Math.round((f.n / f.de) * 100) : 0;
+    });
+    filas.forEach(function (f) {
+      const row = $('.hpmp__row--' + f.k, box);
+      row.hidden = !f.max;                          // sin hábitos de ese tipo, sin barra
+      const pct = f.v;
+      const fill = $('.hpmp__fill', row);
+      if (desdeCero && motionOk()) {
+        // Se llenan al abrir: primero a 0 y, un instante después, a su sitio.
+        fill.style.setProperty('--pct', 0);
+        setTimeout(function () { fill.style.setProperty('--pct', pct); }, 140);
+      } else {
+        fill.style.setProperty('--pct', pct);
+      }
+      $('.hpmp__val', row).textContent = f.v + '/' + f.max;
+      if (f.k === 'hp') row.dataset.state = f.v <= 0 ? 'empty' : pct <= 25 ? 'low' : 'ok';
+    });
+    box.setAttribute('aria-label',
+      (day.avoidTotal ? 'Vida (HP) ' + filas[0].v + ' de 100: ' + day.slips + ' de ' + day.avoidTotal +
+        ' hábitos a evitar fallados. ' : '') +
+      'Maná (MP) ' + filas[1].v + ' de 100: ' + day.done + ' de ' + day.total + ' hábitos cumplidos.');
+    // Al pasar el dedo o el ratón, de dónde sale la cifra.
+    $('.hpmp__row--hp', box).title = 'HP (vida): ' + day.slips + ' de ' + day.avoidTotal + ' hábitos a evitar fallados hoy';
+    $('.hpmp__row--mp', box).title = 'MP (maná): ' + day.done + ' de ' + day.total + ' hábitos cumplidos hoy';
+  }
+
   function openStatus(todayKey) {
     const info = St.levelInfo(S.getGame().points);
     const day = St.dayStats(todayKey);
@@ -1182,8 +1453,12 @@ HT.ui = (function () {
     els.stRankLetter.textContent = info.rank.letter;
     els.stRankName.textContent = info.rank.name;
     els.stFill.style.setProperty('--pct', info.pct);
-    els.stXp.textContent = fmtNum.format(info.into) + ' / ' + fmtNum.format(info.needed) + ' EXP · ' +
-      fmtNum.format(info.remaining) + ' para el nivel ' + (info.level + 1);
+    // Sube contando (2.12.0), y el nivel también.
+    countText(els.stXp, fmtNum.format(info.into) + ' / ' + fmtNum.format(info.needed) + ' EXP · ' +
+      fmtNum.format(info.remaining) + ' para el nivel ' + (info.level + 1), 250);
+    countText(els.stLevel, String(info.level), 250);
+    paintHpMp(els.stHpMp, day, true);                       // HP y MP (2.13.0)
+    manaDust($('.status-win__panel', els.statusWin), 16);   // polvo de maná (2.12.0)
 
     const stats = [
       ['◈', 'Racha', St.dayStreak(todayKey) + ' d'],
@@ -1205,7 +1480,7 @@ HT.ui = (function () {
       els.stAttrs.appendChild(attrRow(a, 'status-win__attr'));
     });
 
-    playFile('sistema');                  // la ventana de estado también suena (2.11.0)
+    playFile('sistema', 'sndStatus');     // la ventana de estado también suena (2.11.0)
     lastFocused = document.activeElement;
     els.statusWin.hidden = false;
     void els.statusWin.offsetWidth;
@@ -1258,6 +1533,10 @@ HT.ui = (function () {
     box.appendChild(bar);
     box.appendChild(el('p', { class: 'boot-status__xp',
       text: fmtNum.format(info.into) + ' / ' + fmtNum.format(info.needed) + ' EXP · ' + fmtNum.format(info.xp) + ' en total' }));
+    // HP y MP (2.13.0): se llenan al aparecer.
+    const hpmp = el('div', { class: 'hpmp boot-status__hpmp' });
+    box.appendChild(hpmp);
+    paintHpMp(hpmp, day);
 
     const stats = el('p', { class: 'boot-status__stats' });
     stats.textContent = '◈ ' + St.dayStreak(todayKey) + ' d · ✎ ' + St.activityStreak(todayKey) + ' d · Hoy ' +
@@ -1277,14 +1556,16 @@ HT.ui = (function () {
       setTimeout(function () { splash.remove(); }, 280);
       if (done) { const d = done; done = null; d(); }
     };
-    // Los sonidos se preparan ya, mientras se ve la pantalla (2.11.1).
-    if (S.getSettings().sysSound) loadSounds();
+    // Los sonidos se preparan ya, mientras se ve la pantalla (2.11.1). Desde
+    // la 2.13.0 siempre (son 54 KB): el ▶ de Ajustes suena aunque estén apagados.
+    loadSounds();
     if (!enabled || !motionOk()) { splash.remove(); if (done) done(); return; }
 
     // Con el estado del jugador ya no se va sola a los 4 s del CSS: manda
     // la duración elegida en Ajustes.
     splash.classList.add('is-js');
     fillBootStatus(U.todayKey());
+    if (S.getSettings().manaDust) manaDust(splash, 24);     // polvo de maná (2.12.0)
 
     const timers = [];
     let t = null;
@@ -1299,6 +1580,13 @@ HT.ui = (function () {
         els.bootSplashStatus.hidden = false;
         void els.bootSplashStatus.offsetWidth;
         els.bootSplashStatus.classList.add('is-in');
+        // La EXP y el nivel suben contando al aparecer (2.12.0).
+        ['.boot-status__xp', '.boot-status__level'].forEach(function (sel) {
+          const n = $(sel, els.bootSplashStatus);
+          if (n) countText(n, n.textContent, 150);
+        });
+        const hpmp = $('.boot-status__hpmp', els.bootSplashStatus);
+        if (hpmp) paintHpMp(hpmp, St.dayStats(U.todayKey()), true);
       }, t0 + dura + 200));
       const total = Math.max(t0 + dura + 1100, S.getSettings().splashSecs * 1000);
       t = setTimeout(acabar, total);
@@ -1310,14 +1598,15 @@ HT.ui = (function () {
     // «Okiro» y, tras la voz, empieza a escribir. El sonido se lanza dentro
     // del mismo toque (2.11.2): fuera de él, el móvil puede no dejarlo sonar.
     // Ya está precargado desde que salió la pantalla. Si en 15 s no se toca,
-    // arranca en silencio.
-    if (S.getSettings().sysSound) {
+    // arranca en silencio. Con el sonido de despertar apagado (2.13.0) no
+    // hay nada que esperar: arranca solo.
+    if (S.getSettings().sysSound && S.getSettings().sndWake) {
       splash.classList.add('is-waiting');
       els.bootSplashText.textContent = 'Toca para despertar';
       const espera = setTimeout(function () { arrancar(); }, 15000);
       splash.addEventListener('click', function () {
         clearTimeout(espera);
-        playFile('okiro');
+        playFile('okiro', 'sndWake');
         arrancar(350);                    // las letras entran tras la voz
       }, { once: true });
       return;
@@ -1675,6 +1964,37 @@ HT.ui = (function () {
 
   // Lo nuevo de cada versión, para la ventana. Solo hace falta la actual.
   const CHANGELOG = {
+    '2.14.0': [
+      ['✓', 'Tareas sueltas en Hoy: cosas de una vez, +10 EXP cada una (hasta 5 al día)'],
+      ['🕖', 'La ficha de cada hábito dice a qué hora sueles cumplirlo'],
+      ['▤', 'La cabecera se encoge al bajar y hay rejilla mini en Hoy (Ajustes → La pantalla Hoy)']
+    ],
+    '2.13.4': [
+      ['♥', 'HP (vida) y MP (maná) sobre 100: HP baja con cada fallo y MP sube con cada hábito cumplido']
+    ],
+    '2.13.3': [
+      ['🔥', 'Llamas de maná con profundidad: más fuego desenfocado al fondo y líneas de energía delante']
+    ],
+    '2.13.2': [
+      ['♪', 'El sonido de subir de nivel y de cumplir un hábito, la mitad de largo'],
+      ['🔥', 'Llamas de maná más de fondo: tenues y más lentas']
+    ],
+    '2.13.1': [
+      ['♪', 'Cada hábito cumplido suena como una subida de nivel (Ajustes → Sonidos)'],
+      ['🔥', 'Llamas de maná: hilos de fuego azul en tu estado y al arrancar']
+    ],
+    '2.13.0': [
+      ['♥', 'Barras de HP y MP: en la cabecera, en tu estado y al arrancar'],
+      ['☠', 'HP a cero: castigo mayor, con toda tu lista y la estatua'],
+      ['♪', 'Ajustes → Sonidos: cada uno con su interruptor y ▶ para escucharlo']
+    ],
+    '2.12.0': [
+      ['S', 'Cada hábito tiene su rango, de E a S, según su racha'],
+      ['✦', 'La EXP vuela a la chapa con estela y las cifras suben contando'],
+      ['·', 'Polvo de maná en la ventana de estado y en el arranque'],
+      ['✚', '«Nueva misión registrada» al crear un hábito'],
+      ['📌', 'Ajustes: resumen de cada apartado y chincheta para fijarlo arriba']
+    ],
     '2.11.2': [
       ['♪', 'Vuelven los sonidos: «Okiro», ventanas y subida de nivel, sin retraso'],
       ['☰', 'Al encender Sonido del Sistema en Ajustes, suena para comprobarlo']
@@ -1764,6 +2084,31 @@ HT.ui = (function () {
     });
   }
 
+  /**
+   * Castigo mayor (2.13.0): HP a cero, has caído en todos tus hábitos a
+   * evitar. La estatua (más intensa) y toda tu lista de castigos de una vez.
+   */
+  function showPunishMajor(m, xp, items) {
+    const mins = Math.round((m.deadline - m.at) / 60000);
+    if (!motionOk()) {
+      toast('HP agotado. Castigo mayor: ' + items.join(', ') + ' en ' + mins + ' min, o −' + xp + ' EXP.',
+            { type: 'error', icon: '☠', duration: 12000 });
+      return;
+    }
+    openSysWindow({
+      kind: 'punish',
+      statue: 'major',
+      img: true,
+      title: 'HP agotado',
+      big: 'CASTIGO MAYOR',
+      chip: 'Tiempo: ' + mins + ':00 · −' + xp + ' EXP',
+      list: items.map(function (t) { return { icon: '✦', text: t }; }),
+      hint: 'Has caído en todos tus hábitos a evitar. Cúmplelo entero antes de que acabe el tiempo y pulsa «Cumplida».',
+      duration: 9000,
+      confetti: false
+    });
+  }
+
   function showPunishResult(m, ok, xp) {
     if (!motionOk()) {
       toast(ok ? 'Castigo superado: ' + punishLabel(m) + '. Sin penalización.'
@@ -1772,6 +2117,7 @@ HT.ui = (function () {
     }
     openSysWindow(ok ? {
       kind: 'refund',
+      soundKind: 'punishok',              // suena con el de castigo (2.13.0)
       title: 'Castigo superado',
       big: 'Sin penalización',
       chip: punishLabel(m),
@@ -1791,15 +2137,86 @@ HT.ui = (function () {
     });
   }
 
+  /* ── Aviso en el icono de la app (2.12.0) ─────────────────
+     Con la app instalada y si el sistema lo admite (Badging API: Windows,
+     macOS, ChromeOS e iPhone; Chrome para Android, de momento, no): los
+     hábitos que faltan hoy, o solo un punto si hay un castigo en marcha.
+     Solo se toca el icono cuando cambia lo que tiene que enseñar. ──────── */
+  let badgeShown = null;
+
+  function syncAppBadge(todayKey) {
+    if (!navigator.setAppBadge || !navigator.clearAppBadge) return;
+    const s = S.getSettings();
+    let quiere = 'none';
+    if (s.appBadge) {
+      if (S.getActivePunish().length) quiere = 'flag';
+      else {
+        const d = St.dayStats(todayKey || U.todayKey());
+        const faltan = Math.max(0, d.total - d.done);
+        if (faltan) quiere = String(faltan);
+      }
+    }
+    if (quiere === badgeShown) return;
+    badgeShown = quiere;
+    try {
+      const p = quiere === 'none' ? navigator.clearAppBadge()
+              : quiere === 'flag' ? navigator.setAppBadge()
+              : navigator.setAppBadge(Number(quiere));
+      if (p && p.catch) p.catch(function () { /* sin permiso o sin instalar: nada */ });
+    } catch (e) { /* no lo admite */ }
+  }
+
+  /* ── «Nueva misión registrada» (2.12.0) ───────────────────
+     Al crear un hábito: su nombre, lo que da de EXP y el atributo al que
+     suma, como una misión nueva del Sistema. ─────────────────────────── */
+  const ATTR_OF_CATEGORY = {
+    fisico: ['VIT', 'Vitalidad'], evitar: ['AGI', 'Agilidad'],
+    aprendizaje: ['INT', 'Inteligencia'], mental: ['SEN', 'Concentración']
+  };
+
+  function showNewHabit(habit) {
+    const avoid = St.isAvoid(habit);
+    const hoy = U.todayKey();
+    let chip;
+    if (avoid) {
+      const next = St.nextAvoidMilestone(habit, hoy);
+      chip = next ? '+' + next.milestone.xp + ' EXP a los ' + (next.left + St.currentStreak(habit, hoy)) + ' días sin caer'
+                  : 'EXP por días sin caer';
+    } else {
+      chip = '+' + St.habitXp(habit, hoy) + ' EXP al cumplirlo';
+    }
+    const attr = S.getState().trainingHabitId === habit.id ? ['STR', 'Fuerza'] : ATTR_OF_CATEGORY[habit.category];
+    const dias = habit.activeDays.length === 7 ? 'todos los días'
+      : habit.activeDays.length + (habit.activeDays.length === 1 ? ' día' : ' días') + ' por semana';
+    const hint = (attr ? 'Suma a ' + attr[1] + ' (' + attr[0] + ')' : 'Sin categoría: no suma a ningún atributo') +
+                 ' · Toca ' + dias + '.';
+    if (!motionOk()) {
+      toast('Nueva misión registrada: ' + habit.name + '. ' + chip + '.', { type: 'success', icon: '✦' });
+      return;
+    }
+    openSysWindow({
+      kind: 'newhabit',
+      title: 'Nueva misión registrada',
+      big: habit.icon + ' ' + habit.name,
+      chip: chip,
+      hint: hint,
+      duration: 3800,
+      confetti: false
+    });
+  }
+
   /** La barra roja: la misión que antes caduca, su cuenta atrás y cuántas más hay. */
   function renderPunishBar(activas, now) {
+    syncAppBadge();                       // el punto del icono si hay castigo (2.12.0)
     const hay = activas.length > 0;
     els.punishBar.hidden = !hay;
     document.body.classList.toggle('has-punish', hay);
     if (!hay) return;
     const m = activas[0].m;
     const queda = m.deadline - now;
-    els.punishTag.textContent = 'Misión de castigo' + (activas.length > 1 ? ' · +' + (activas.length - 1) + ' más' : '');
+    els.punishTag.textContent = (m.major ? 'Castigo mayor' : 'Misión de castigo') +
+      (activas.length > 1 ? ' · +' + (activas.length - 1) + ' más' : '');
+    els.punishBar.classList.toggle('is-major', !!m.major);
     els.punishTask.textContent = punishLabel(m);
     els.punishTime.textContent = clockMs(queda);
     els.punishBar.dataset.urgent = queda < 120000 ? 'true' : 'false';
@@ -2180,6 +2597,17 @@ HT.ui = (function () {
     return li;
   }
 
+  /* Rango de cada hábito (2.12.0): días de racha (o sin caer) → letra. Usa
+     los colores de los rangos del jugador (data-rank en minúscula). */
+  const HABIT_RANKS = [[60, 'S'], [30, 'A'], [14, 'B'], [7, 'C'], [3, 'D'], [0, 'E']];
+
+  function habitRankOf(racha) {
+    for (let i = 0; i < HABIT_RANKS.length; i++) {
+      if (racha >= HABIT_RANKS[i][0]) return { letter: HABIT_RANKS[i][1], id: HABIT_RANKS[i][1].toLowerCase() };
+    }
+    return { letter: 'E', id: 'e' };
+  }
+
   /** Vuelca el estado del día sobre una tarjeta ya construida. */
   function paintCard(li, habit, dateKey) {
     const value = S.getLog(habit.id, dateKey);
@@ -2196,6 +2624,24 @@ HT.ui = (function () {
     const racha = St.currentStreak(habit, dateKey);
     li.dataset.streak = racha >= 100 ? '100' : racha >= 30 ? '30' : racha >= 7 ? '7' : '';
     li.style.setProperty('--card-pct', pct);
+
+    // Rango del hábito (2.12.0): una letra en la esquina del icono según su
+    // racha. Se oculta con CSS si está apagado en Ajustes.
+    const rango = habitRankOf(racha);
+    li.dataset.hrank = rango.id;
+    const icono = $('.habit-card__icon', li);
+    let chapa = $('.habit-rank', li);
+    if (!chapa && icono) {
+      chapa = el('span', { class: 'habit-rank', 'aria-hidden': 'true' });
+      icono.appendChild(chapa);
+    }
+    if (chapa) {
+      chapa.textContent = rango.letter;
+      chapa.dataset.rank = rango.id;
+      chapa.title = 'Rango ' + rango.letter + ' · ' + racha + (racha === 1 ? ' día' : ' días') +
+                    (avoid ? ' sin caer' : ' de racha');
+    }
+    if (icono) icono.setAttribute('aria-label', 'Ver detalle de ' + habit.name + ', rango ' + rango.letter);
 
     $('.progress__fill', li).style.setProperty('--pct', pct);
     $('.habit-card__pct', li).textContent = pct + '%';
@@ -3049,33 +3495,46 @@ HT.ui = (function () {
     const dx = (b.left + b.width / 2) - sx;
     const dy = (b.top + b.height / 2) - sy;
 
-    const node = el('span', { class: 'xp-float', 'aria-hidden': 'true', text: '+' + fmtNum.format(amount) + ' EXP' });
-    node.style.left = sx + 'px';
-    node.style.top = sy + 'px';
     // Del color del rango, como la chapa a la que va (2.9.3).
     const colorRango = getComputedStyle(badge).getPropertyValue('--rank-color').trim();
-    if (colorRango) node.style.setProperty('--float-color', colorRango);
-    document.body.appendChild(node);
+    const texto = '+' + fmtNum.format(amount) + ' EXP';
 
-    let hecho = false;
-    const fin = function () {
-      if (hecho) return;
-      hecho = true;
-      node.remove();
-      badge.classList.remove('is-bumped');
-      void badge.offsetWidth;                 // reinicia la animación
-      badge.classList.add('is-bumped');
+    // La cifra y, detrás, dos copias más tenues que la siguen: la estela
+    // (2.12.0). Solo la cifra hace latir la chapa al llegar.
+    const lanzar = function (estela) {
+      const node = el('span', {
+        class: 'xp-float' + (estela ? ' xp-float--trail' : ''), 'aria-hidden': 'true', text: texto
+      });
+      node.style.left = sx + 'px';
+      node.style.top = sy + 'px';
+      if (colorRango) node.style.setProperty('--float-color', colorRango);
+      document.body.appendChild(node);
+
+      const op = estela ? 0.45 / estela : 1;
+      let hecho = false;
+      const fin = function () {
+        if (hecho) return;
+        hecho = true;
+        node.remove();
+        if (estela) return;
+        badge.classList.remove('is-bumped');
+        void badge.offsetWidth;               // reinicia la animación
+        badge.classList.add('is-bumped');
+      };
+
+      // Sube un poco, se queda un instante para leerse y vuela a la chapa.
+      const anim = node.animate([
+        { transform: 'translate(-50%, -50%) scale(.6)', opacity: 0 },
+        { transform: 'translate(-50%, calc(-50% - 26px)) scale(1.12)', opacity: estela ? 0 : 1, offset: 0.22 },
+        { transform: 'translate(-50%, calc(-50% - 26px)) scale(1)', opacity: op, offset: 0.5 },
+        { transform: 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px)) scale(.45)', opacity: estela ? 0 : 0.15 }
+      ], { duration: 1150, delay: estela ? estela * 70 : 0, easing: 'cubic-bezier(.45, 0, .3, 1)', fill: 'backwards' });
+      anim.onfinish = fin;
+      setTimeout(fin, 1600);                  // por si la pestaña se esconde a mitad
     };
-
-    // Sube un poco, se queda un instante para leerse y vuela a la chapa.
-    const anim = node.animate([
-      { transform: 'translate(-50%, -50%) scale(.6)', opacity: 0 },
-      { transform: 'translate(-50%, calc(-50% - 26px)) scale(1.12)', opacity: 1, offset: 0.22 },
-      { transform: 'translate(-50%, calc(-50% - 26px)) scale(1)', opacity: 1, offset: 0.5 },
-      { transform: 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px)) scale(.45)', opacity: 0.15 }
-    ], { duration: 1150, easing: 'cubic-bezier(.45, 0, .3, 1)' });
-    anim.onfinish = fin;
-    setTimeout(fin, 1500);                    // por si la pestaña se esconde a mitad
+    lanzar(0);
+    lanzar(1);
+    lanzar(2);
   }
 
   /**
@@ -3120,6 +3579,8 @@ HT.ui = (function () {
   function renderDayExtras(dateKey) {
     const day = St.dayStats(dateKey);
     const mark = S.getDayMark(dateKey);
+
+    renderTasks(dateKey);
 
     // Solo tiene sentido ofrecerlo si ese día quedó algo sin cumplir, y si
     // el usuario no lo ha apagado en Ajustes.
@@ -5034,9 +5495,51 @@ HT.ui = (function () {
     els.btnArchiveHabit.classList.toggle('is-on', habit.archived);
 
     renderHabitAttrs(habit, todayKey);
+    renderHabitTime(habit);
     renderHabitGoals(habit);
     renderHabitSums(habit, todayKey, weekStart);
     renderHabitHeatmap(habit, monthDate, weekStart, todayKey);
+  }
+
+  /**
+   * A qué hora lo cumples (2.14.0): la hora típica (la mediana de las
+   * últimas 30 veces, redondeada a 5 minutos) y una barra por hora del día.
+   * Solo cuenta lo marcado el mismo día, que es cuando la hora es real; los
+   * de evitar no tienen hora de cumplir.
+   */
+  function renderHabitTime(habit) {
+    const veces = Object.keys(S.getDoneTimes(habit.id)).sort().slice(-30)
+      .map(function (k) { return S.getDoneTimes(habit.id)[k]; });
+    const ver = !St.isAvoid(habit) && veces.length > 0;
+    els.hTimeCard.hidden = !ver;
+    if (!ver) return;
+
+    const orden = veces.slice().sort(function (a, b) { return a - b; });
+    const mitad = Math.floor(orden.length / 2);
+    const mediana = orden.length % 2 ? orden[mitad] : Math.round((orden[mitad - 1] + orden[mitad]) / 2);
+    const redondo = Math.min(1435, Math.round(mediana / 5) * 5);
+    const hora = Math.floor(redondo / 60) + ':' + String(redondo % 60).padStart(2, '0');
+    const franja = redondo < 360 ? 'de madrugada' : redondo < 720 ? 'por la mañana'
+                 : redondo < 1200 ? 'por la tarde' : 'por la noche';
+
+    els.hTimeText.textContent = veces.length < 3
+      ? 'Lo has cumplido ' + veces.length + (veces.length === 1 ? ' vez' : ' veces') +
+        ' con hora apuntada, hacia las ' + hora + '. Con unas cuantas más se verá tu costumbre.'
+      : 'Sueles cumplirlo hacia las ' + hora + ', ' + franja + ' (últimas ' + veces.length + ' veces).';
+
+    const porHora = new Array(24).fill(0);
+    veces.forEach(function (m) { porHora[Math.floor(m / 60)]++; });
+    const max = Math.max.apply(null, porHora);
+    els.hTimeBars.textContent = '';
+    porHora.forEach(function (n, h) {
+      const b = el('span', { class: 'htime__bar' + (n === max ? ' is-top' : '') + (n ? '' : ' is-zero') });
+      b.style.setProperty('--h', n ? Math.max(8, Math.round(n / max * 100)) : 0);
+      b.title = h + ':00 · ' + n + (n === 1 ? ' vez' : ' veces');
+      els.hTimeBars.appendChild(b);
+    });
+    els.hTimeBars.setAttribute('aria-label', 'Veces por hora: ' + porHora.map(function (n, h) {
+      return n ? h + ' h, ' + n : null;
+    }).filter(Boolean).join('; '));
   }
 
   /**
@@ -5356,6 +5859,9 @@ HT.ui = (function () {
     els.setShowFreeze.setAttribute('aria-checked', s.showFreeze ? 'true' : 'false');
     els.setShowNotes.setAttribute('aria-checked', s.showNotes ? 'true' : 'false');
     els.setShowWeight.setAttribute('aria-checked', s.showWeight ? 'true' : 'false');
+    els.setShrinkHeader.setAttribute('aria-checked', s.shrinkHeader ? 'true' : 'false');
+    els.setMiniGrid.setAttribute('aria-checked', s.miniGrid ? 'true' : 'false');
+    els.setShowTasks.setAttribute('aria-checked', s.showTasks ? 'true' : 'false');
     els.setHideWeight.setAttribute('aria-checked', s.hideWeight ? 'true' : 'false');
     els.setHideAvoid.setAttribute('aria-checked', s.hideAvoid ? 'true' : 'false');
     els.setHideNotes.setAttribute('aria-checked', s.hideNotes ? 'true' : 'false');
@@ -5382,10 +5888,163 @@ HT.ui = (function () {
     els.accentHint.textContent = s.rankAccent
       ? 'Ahora manda el color de tu rango (Estilo del Sistema). Este se usa al apagarlo.'
       : 'Personaliza el color principal de la aplicación.';
+    // Detalles del Sistema (2.12.0).
+    els.setHabitRank.setAttribute('aria-checked', s.habitRank ? 'true' : 'false');
+    els.setXpFly.setAttribute('aria-checked', s.xpFly ? 'true' : 'false');
+    els.setCountUp.setAttribute('aria-checked', s.countUp ? 'true' : 'false');
+    els.setManaDust.setAttribute('aria-checked', s.manaDust ? 'true' : 'false');
+    els.setAppBadge.setAttribute('aria-checked', s.appBadge ? 'true' : 'false');
+    els.setNewHabitWin.setAttribute('aria-checked', s.newHabitWin ? 'true' : 'false');
+    // 2.13.0
+    els.setHpMp.setAttribute('aria-checked', s.hpMp ? 'true' : 'false');
+    els.setPunishMajor.setAttribute('aria-checked', s.punishMajor ? 'true' : 'false');
+    SOUND_SWITCHES.forEach(function (x) {
+      els[x[1]].setAttribute('aria-checked', s[x[0]] ? 'true' : 'false');
+    });
+    // Con el general apagado, los de cada sonido se ven apagados (pero se
+    // pueden ir dejando listos).
+    els.sndList.classList.toggle('is-off', !s.sysSound);
+    els.appBadgeHint.textContent = 'Con la app instalada: en el icono, los hábitos que faltan hoy, o un punto si hay un castigo en marcha.' +
+      (navigator.setAppBadge ? '' : ' Este navegador no lo admite (Chrome para Android, por ahora, no).');
     applySysStyle(s);
     els.setBlankPenalty.setAttribute('aria-checked', s.blankPenalty ? 'true' : 'false');
     renderArchived();
     renderBuildInfo();
+    renderSettingsFolds(s);
+  }
+
+  /* ── Ajustes plegados con resumen y chincheta (2.12.0) ─────
+     Cada apartado lleva icono, título y una línea con lo elegido, que se
+     recalcula en cada pintado: se ve qué hay sin abrirlo. La chincheta 📌
+     lo fija arriba y siempre abierto; los fijados van en el orden en que se
+     fijaron y se guardan en settings.pinnedFolds (van en la copia). Al
+     desfijarlo vuelve a su sitio, plegado. Qué apartados dejaste abiertos
+     lo sigue recordando initFolds(). ───────────────────────────────────── */
+
+  const FONT_NAMES = { small: 'letra pequeña', normal: 'letra normal', large: 'letra grande', xlarge: 'letra muy grande' };
+  const CONTROL_NAMES = { mini: 'controles muy compactos', compact: 'controles compactos', comfy: 'controles cómodos', roomy: 'controles amplios' };
+  const GOAL_NAMES = { '1': '1 hábito', '2': '2 hábitos', '3': '3 hábitos', quarter: 'un cuarto del día', half: 'la mitad del día' };
+  const BACKUP_NAMES = { 7: 'aviso semanal', 14: 'aviso cada 2 semanas', 30: 'aviso mensual', 0: 'sin aviso' };
+  const DETAIL_NAMES = [['hpMp', 'HP y MP'], ['habitRank', 'rango de hábitos'], ['xpFly', 'EXP que vuela'],
+                        ['countUp', 'cifras que cuentan'], ['manaDust', 'llamas de maná'], ['appBadge', 'aviso en el icono'],
+                        ['newHabitWin', 'ventana al crear']];
+  // Sonidos uno por uno (2.13.0): ajuste, interruptor y nombre en el resumen.
+  const SOUND_SWITCHES = [['sndWake', 'setSndWake', 'despertar'], ['sndWindows', 'setSndWindows', 'ventanas'],
+                          ['sndStatus', 'setSndStatus', 'estado'], ['sndLevel', 'setSndLevel', 'nivel'],
+                          ['sndHabit', 'setSndHabit', 'hábito'], ['sndPunish', 'setSndPunish', 'castigo']];
+
+  /** "a, b y c" */
+  function listaY(items) {
+    if (items.length < 2) return items.join('');
+    return items.slice(0, -1).join(', ') + ' y ' + items[items.length - 1];
+  }
+
+  const FOLD_SUMS = {
+    'set-prefs': function (s) {
+      return [s.theme === 'light' ? 'Tema claro' : 'Tema oscuro', FONT_NAMES[s.fontSize], CONTROL_NAMES[s.controls],
+              s.effects ? 'con efectos' : 'sin efectos'].concat(s.blankPenalty ? ['−25 por día en blanco'] : []).join(' · ');
+    },
+    'set-system': function (s) {
+      const on = [];
+      if (s.sysTheme) on.push('Sistema total');
+      if (s.sysBg) on.push('fondo vivo');
+      if (s.sysScan) on.push('transición');
+      if (s.rankAccent) on.push('color del rango');
+      on.push(s.bootSplash ? 'arranque de ' + s.splashSecs + ' s' : 'sin arranque');
+      return on.join(' · ');
+    },
+    'set-sound': function (s) {
+      if (!s.sysSound) return 'Apagados';
+      const on = SOUND_SWITCHES.filter(function (x) { return s[x[0]]; }).map(function (x) { return x[2]; });
+      if (on.length === SOUND_SWITCHES.length) return 'Todos encendidos';
+      return on.length ? 'Suenan: ' + listaY(on) : 'Encendido, pero ninguno elegido';
+    },
+    'set-details': function (s) {
+      const off = DETAIL_NAMES.filter(function (d) { return !s[d[0]]; }).map(function (d) { return d[1]; });
+      if (!off.length) return 'Los ' + DETAIL_NAMES.length + ' activos';
+      if (off.length === DETAIL_NAMES.length) return 'Todos apagados';
+      return (DETAIL_NAMES.length - off.length) + ' de ' + DETAIL_NAMES.length + ' activos · sin ' + listaY(off);
+    },
+    'set-punish': function (s) {
+      if (!s.punishOn) return 'Apagada · se enciende en el Sistema';
+      return 'Al fallar ' + s.punishFrom + ' · ' + s.punishMins + ' min · −' + s.punishXp + ' EXP · ' +
+             s.punishList.length + (s.punishList.length === 1 ? ' castigo' : ' castigos') +
+             (s.punishMajor ? ' · castigo mayor' : '');
+    },
+    'set-today': function (s) {
+      const extras = [];
+      if (s.showDayBar) extras.push('barra');
+      if (s.showXp) extras.push('EXP');
+      if (s.showFreeze) extras.push('comodín');
+      if (s.showWeight) extras.push('peso');
+      if (s.showNotes) extras.push('notas');
+      if (s.showTasks) extras.push('tareas');
+      if (s.miniGrid) extras.push('rejilla mini');
+      if (s.shrinkHeader) extras.push('cabecera que se encoge');
+      return 'Listón: ' + GOAL_NAMES[s.streakGoal] + ' · ' + (s.hideDone ? 'aparta cumplidos' : 'cumplidos en su sitio') +
+             (extras.length ? ' · ' + extras.join(', ') : '');
+    },
+    'set-privacy': function (s) {
+      const ocultos = [];
+      if (s.hideWeight) ocultos.push('el peso');
+      if (s.hideAvoid) ocultos.push('los hábitos a evitar');
+      if (s.hideNotes) ocultos.push('las notas');
+      return ocultos.length ? 'Oculto: ' + listaY(ocultos) : 'Nada oculto';
+    },
+    'set-habits': function () {
+      const todos = visibleHabits(S.getHabits(true));
+      const archivados = todos.filter(function (h) { return h.archived; }).length;
+      const activos = todos.length - archivados;
+      return activos + ' en Hoy' +
+             (archivados ? ' · ' + archivados + (archivados === 1 ? ' archivado' : ' archivados') : ' · ninguno archivado');
+    },
+    'set-data': function (s) {
+      const last = S.getGame().lastExport;
+      const dias = last ? U.daysBetween(last, U.todayKey()) : null;
+      const copia = !last ? 'Sin ninguna copia'
+        : 'Última copia ' + (dias === 0 ? 'hoy' : dias === 1 ? 'ayer' : 'hace ' + dias + ' días');
+      return copia + ' · ' + BACKUP_NAMES[s.backupDays];
+    }
+  };
+
+  function renderSettingsFolds(s) {
+    U.$$('[data-fold-sum]', els.views.settings).forEach(function (n) {
+      const f = FOLD_SUMS[n.dataset.foldSum];
+      n.textContent = (f && f(s)) || '—';
+    });
+    orderSettingsFolds(s.pinnedFolds);
+  }
+
+  /** Primero los fijados, en el orden en que se fijaron; luego el resto, en el de serie. */
+  function orderSettingsFolds(pinned) {
+    const view = els.views.settings;
+    const head = $('.view__head', view);
+    const folds = U.$$('details.fold--set', view);
+    // El orden de serie se apunta la primera vez, cuando aún es el del HTML.
+    folds.forEach(function (d, i) { if (!d.dataset.order) d.dataset.order = String(i); });
+    const clave = function (d) {
+      const i = pinned.indexOf(d.dataset.fold);
+      return i >= 0 ? i : 100 + Number(d.dataset.order);
+    };
+    folds.sort(function (a, b) { return clave(a) - clave(b); });
+
+    let ref = head;
+    folds.forEach(function (d) {
+      const fijo = pinned.indexOf(d.dataset.fold) >= 0;
+      const eraFijo = d.classList.contains('is-pinned');
+      d.classList.toggle('is-pinned', fijo);
+      if (fijo && !d.open) d.open = true;            // fijado: siempre abierto
+      if (!fijo && eraFijo) d.open = false;          // desfijado: vuelve plegado
+      const btn = $('.fold__pin', d);
+      if (btn) {
+        const titulo = $('.fold__title', d).textContent;
+        btn.setAttribute('aria-pressed', fijo ? 'true' : 'false');
+        btn.setAttribute('aria-label', (fijo ? 'Desfijar: ' : 'Fijar arriba: ') + titulo);
+        btn.title = fijo ? 'Desfijar' : 'Fijar arriba';
+      }
+      if (ref.nextElementSibling !== d) ref.after(d);
+      ref = d;
+    });
   }
 
   /**
@@ -5661,6 +6320,30 @@ HT.ui = (function () {
     return habits.filter(function (h) { return !isHiddenHabit(h); });
   }
 
+  /* ── Cabecera que se encoge (2.14.0) ──────────────────────
+     Al bajar en cualquier pantalla queda una franja fina: el nivel, la barra
+     del día, el «3/9» y el HP/MP en una línea. Se encoge pasados 90 px y se
+     despliega por debajo de 30: con ese margen no tiembla en el límite. Si
+     la página es tan corta que encogerla la dejaría sin scroll, no se encoge. */
+  let shrunk = false;
+  function setShrunk(on) {
+    if (on === shrunk) return;
+    shrunk = on;
+    document.documentElement.dataset.shrunk = on ? 'on' : 'off';
+  }
+  function onScrollShrink() {
+    if (!S.getSettings().shrinkHeader) return;
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    const sobra = document.documentElement.scrollHeight - window.innerHeight;
+    if (!shrunk && y > 90 && sobra > 260 && els.dayPicker.hidden) setShrunk(true);
+    else if (shrunk && y < 30) setShrunk(false);
+  }
+  let shrinkFrame = null;
+  window.addEventListener('scroll', function () {
+    if (shrinkFrame !== null) return;
+    shrinkFrame = requestAnimationFrame(function () { shrinkFrame = null; onScrollShrink(); });
+  }, { passive: true });
+
   /** Qué partes de Hoy se muestran. */
   function applyDayLayout(s) {
     els.dayProgress.hidden = !s.showDayBar;
@@ -5675,6 +6358,10 @@ HT.ui = (function () {
     root.hideNotes = s.hideNotes ? 'on' : 'off';
     // La ficha de EXP de las tarjetas (2.9.1), también por CSS.
     root.showXp = s.showXp ? 'on' : 'off';
+    // Rejilla mini en Hoy (2.14.0), por CSS.
+    root.miniGrid = s.miniGrid ? 'on' : 'off';
+    // Cabecera que se encoge (2.14.0): apagada, se despliega al momento.
+    if (!s.shrinkHeader) setShrunk(false);
     // Si se ocultan las notas con Notas abierta, se vuelve a Hoy.
     if (s.hideNotes && !els.views.notes.hidden) setView('today');
     // El de congelar además depende de si ese día hay algo que salvar, así
@@ -5711,6 +6398,10 @@ HT.ui = (function () {
     root.sysBg = s.sysBg ? 'on' : 'off';
     // El barrido del fondo solo se mueve con Efectos.
     root.fx = s.effects ? 'on' : 'off';
+    // Detalles del Sistema (2.12.0) que se resuelven con CSS.
+    root.habitRank = s.habitRank ? 'on' : 'off';
+    root.mana = s.manaDust ? 'on' : 'off';
+    root.hpmp = s.hpMp ? 'on' : 'off';
     // Con el modo Sistema la app es oscura siempre: la barra del móvil también.
     const meta = $('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', s.sysTheme ? '#070d18' : s.theme === 'light' ? '#f5f6fa' : '#0b0d12');
@@ -5946,6 +6637,7 @@ HT.ui = (function () {
     goal:        { tag: 'Objetivo', group: null },
     attr:        { tag: 'Atributo', group: null },
     punish:      { tag: 'Castigo',  group: null },
+    task:        { tag: 'Tarea',    group: 'task' },
     start:       { tag: 'Sistema',  group: null },
     reset:       { tag: 'Sistema',  group: null }
   };
@@ -5954,6 +6646,7 @@ HT.ui = (function () {
     { id: 'bonus',   name: 'Bonos de día bueno y perfecto' },
     { id: 'mission', name: 'Misiones semanales' },
     { id: 'avoid',   name: 'Hitos de hábitos a evitar' },
+    { id: 'task',    name: 'Tareas sueltas' },
     { id: 'penalty', name: 'Penalizaciones (netas)' }
   ];
   const LOG_PAGE = 60;
@@ -6618,6 +7311,8 @@ HT.ui = (function () {
     analyzeHabit: analyzeHabit, showUpdateNotes: showUpdateNotes,
     showPunish: showPunish, showPunishResult: showPunishResult, renderPunishBar: renderPunishBar,
     punishLabel: punishLabel, playFile: playFile,
+    showNewHabit: showNewHabit, syncAppBadge: syncAppBadge, renderSettingsFolds: renderSettingsFolds,
+    showPunishMajor: showPunishMajor,
     showDailyMissions: showDailyMissions, showPenalty: showPenalty, showRefund: showRefund,
     setLogFilter: setLogFilter, moreSysLog: moreSysLog, setDayLock: setDayLock,
     motionOk: motionOk,

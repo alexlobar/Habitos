@@ -3,7 +3,7 @@
      permite detectar que el navegador está sirviendo un index.html de una
      versión y unos .js de otra: esa mezcla dejaba la app pintada pero sin
      un solo botón que respondiera. -->
-<html lang="es" data-theme="dark" data-build="2.11.2">
+<html lang="es" data-theme="dark" data-build="2.14.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -126,6 +126,9 @@
 
       <div class="day-summary">
         <div class="day-summary__bar">
+          <!-- Con la cabecera encogida (2.14.0) el nivel va aquí; tocarlo sube arriba. -->
+          <button type="button" class="mini-level" id="miniLevel" data-rank="e"
+                  aria-label="Subir arriba del todo" tabindex="-1">NV 0</button>
           <div class="progress" role="progressbar" aria-labelledby="todayLabel"
                aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="dayProgress">
             <div class="progress__fill" id="dayProgressFill" style="--pct:0"></div>
@@ -134,6 +137,9 @@
           <!-- Nota del día (2.10.0): S, A, B, C, D o E según lo cumplido. -->
           <span class="day-grade" id="dayGrade" hidden>—</span>
         </div>
+        <!-- HP y MP del día (2.13.0): HP baja con cada hábito a evitar en el
+             que caes; MP se llena con los cumplidos. Lo pinta ui.js. -->
+        <div class="hpmp hpmp--thin" id="hpmpHead"></div>
 
         <button type="button" class="day-back" id="btnToday" hidden>Volver a hoy</button>
       </div>
@@ -190,6 +196,21 @@
         </div>
 
         <div class="habit-groups" id="habitList"></div>
+
+        <!-- Tareas sueltas (2.14.0): cosas de una vez, con algo de EXP. -->
+        <article class="card tasks" id="taskCard" aria-labelledby="taskTitle">
+          <header class="card__head">
+            <h2 class="card__title" id="taskTitle">Tareas sueltas</h2>
+            <span class="card__count" id="taskCount"></span>
+          </header>
+          <form class="task-form" id="taskForm" autocomplete="off">
+            <input class="input" type="text" id="taskInput" maxlength="80"
+                   placeholder="Añadir una tarea…" aria-label="Nueva tarea suelta">
+            <button type="submit" class="btn btn--primary task-form__add" aria-label="Añadir tarea">+</button>
+          </form>
+          <ul class="task-list" id="taskList"></ul>
+          <p class="tasks__foot" id="taskFoot">—</p>
+        </article>
 
         <!-- Recordatorio de lo que has apartado tú mismo: en pausa no sale
              en ningún otro sitio de Hoy y es fácil olvidarse. -->
@@ -926,6 +947,14 @@
           <p class="card__text card__text--tight" id="hAttrNote">—</p>
         </article>
 
+        <!-- A qué hora lo cumples (2.14.0): sale al marcarlo el mismo día. -->
+        <article class="card" id="hTimeCard" aria-labelledby="hTimeTitle" hidden>
+          <header class="card__head"><h2 class="card__title" id="hTimeTitle">A qué hora lo cumples</h2></header>
+          <p class="card__text card__text--tight" id="hTimeText">—</p>
+          <div class="htime" id="hTimeBars" role="img"></div>
+          <div class="htime__axis" aria-hidden="true"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>24 h</span></div>
+        </article>
+
         <!-- Sus objetivos a largo plazo (2.8.0). -->
         <article class="card" id="hGoalCard" aria-labelledby="hGoalTitle">
           <header class="card__head">
@@ -982,8 +1011,12 @@
           <h1 class="view__title" id="titleSettings">Ajustes</h1>
         </div>
 
-        <details class="card fold" data-fold="set-prefs">
-          <summary class="fold__head"><h2 class="fold__title">Preferencias</h2></summary>
+        <details class="card fold fold--set" data-fold="set-prefs" style="--fold-tone: #7dd3fc">
+          <summary class="fold__head">
+            <span class="fold__icon" aria-hidden="true">⚙&#xFE0E;</span>
+            <span class="fold__txt"><span class="fold__title" role="heading" aria-level="2">Preferencias</span><span class="fold__sub" data-fold-sum="set-prefs">—</span></span>
+            <button type="button" class="fold__pin" data-pin="set-prefs" aria-pressed="false" aria-label="Fijar arriba: Preferencias" title="Fijar arriba">📌</button>
+          </summary>
           <div class="fold__body">
           <div class="field-row">
             <span class="field-row__text">
@@ -1050,8 +1083,12 @@
 
         <!-- Estilo del Sistema (2.10.4): todo lo que da aire de "Sistema" a la
              app, cada cosa con su interruptor para ir quitándolas. -->
-        <details class="card fold" data-fold="set-system">
-          <summary class="fold__head"><h2 class="fold__title">Estilo del Sistema</h2></summary>
+        <details class="card fold fold--set" data-fold="set-system" style="--fold-tone: #46dcff">
+          <summary class="fold__head">
+            <span class="fold__icon" aria-hidden="true">◈&#xFE0E;</span>
+            <span class="fold__txt"><span class="fold__title" role="heading" aria-level="2">Estilo del Sistema</span><span class="fold__sub" data-fold-sum="set-system">—</span></span>
+            <button type="button" class="fold__pin" data-pin="set-system" aria-pressed="false" aria-label="Fijar arriba: Estilo del Sistema" title="Fijar arriba">📌</button>
+          </summary>
           <div class="fold__body">
           <div class="field-row">
             <span class="field-row__text">
@@ -1093,17 +1130,6 @@
               <span class="switch__thumb"></span>
             </button>
           </div>
-          <!-- Sonido de las ventanas del Sistema (2.9.4). -->
-          <div class="field-row">
-            <span class="field-row__text">
-              <span id="sysSoundLabel">Sonido del Sistema</span>
-              <span class="field-row__hint">Los sonidos de Solo Leveling: al despertar la app, al abrirse cada ventana del Sistema y al subir de nivel.</span>
-            </span>
-            <button type="button" class="switch" id="setSysSound"
-                    role="switch" aria-checked="false" aria-labelledby="sysSoundLabel">
-              <span class="switch__thumb"></span>
-            </button>
-          </div>
           <!-- Pantalla de arranque (2.10.3), con tu estado desde la 2.10.4. -->
           <div class="field-row">
             <span class="field-row__text">
@@ -1129,10 +1155,198 @@
         </div>
         </details>
 
+        <!-- Sonidos (2.13.0): el general y cada uno por separado, con ▶ para
+             escucharlo. Solo suenan los archivos de sonidos/. -->
+        <details class="card fold fold--set" data-fold="set-sound" style="--fold-tone: #38bdf8">
+          <summary class="fold__head">
+            <span class="fold__icon" aria-hidden="true">♪&#xFE0E;</span>
+            <span class="fold__txt"><span class="fold__title" role="heading" aria-level="2">Sonidos</span><span class="fold__sub" data-fold-sum="set-sound">—</span></span>
+            <button type="button" class="fold__pin" data-pin="set-sound" aria-pressed="false" aria-label="Fijar arriba: Sonidos" title="Fijar arriba">📌</button>
+          </summary>
+          <div class="fold__body">
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="sysSoundLabel">Sonido del Sistema</span>
+              <span class="field-row__hint">El interruptor general. Apagado, no suena nada; encendido, cada sonido según su interruptor.</span>
+            </span>
+            <button type="button" class="switch" id="setSysSound"
+                    role="switch" aria-checked="false" aria-labelledby="sysSoundLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="snd-list" id="sndList">
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="sndWakeLabel">Despertar («Okiro»)</span>
+              <span class="field-row__hint">Al abrir la app, tras «Toca para despertar». Apagado, la pantalla de arranque no espera ningún toque.</span>
+            </span>
+            <span class="field-row__controls">
+              <button type="button" class="btn btn--ghost snd-test" data-snd-test="okiro" aria-label="Escuchar: Despertar («Okiro»)" title="Escuchar">▶</button>
+              <button type="button" class="switch" id="setSndWake"
+                      role="switch" aria-checked="true" aria-labelledby="sndWakeLabel">
+                <span class="switch__thumb"></span>
+              </button>
+            </span>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="sndWindowsLabel">Ventanas del Sistema</span>
+              <span class="field-row__hint">Misiones diarias, resultado del día, logros, ascensos de rango, novedades…</span>
+            </span>
+            <span class="field-row__controls">
+              <button type="button" class="btn btn--ghost snd-test" data-snd-test="sistema" aria-label="Escuchar: Ventanas del Sistema" title="Escuchar">▶</button>
+              <button type="button" class="switch" id="setSndWindows"
+                      role="switch" aria-checked="true" aria-labelledby="sndWindowsLabel">
+                <span class="switch__thumb"></span>
+              </button>
+            </span>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="sndStatusLabel">Ventana de estado</span>
+              <span class="field-row__hint">Al tocar la chapa de nivel.</span>
+            </span>
+            <span class="field-row__controls">
+              <button type="button" class="btn btn--ghost snd-test" data-snd-test="sistema" aria-label="Escuchar: Ventana de estado" title="Escuchar">▶</button>
+              <button type="button" class="switch" id="setSndStatus"
+                      role="switch" aria-checked="true" aria-labelledby="sndStatusLabel">
+                <span class="switch__thumb"></span>
+              </button>
+            </span>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="sndLevelLabel">Subida de nivel</span>
+              <span class="field-row__hint">Su sonido propio al subir de nivel.</span>
+            </span>
+            <span class="field-row__controls">
+              <button type="button" class="btn btn--ghost snd-test" data-snd-test="nivel" aria-label="Escuchar: Subida de nivel" title="Escuchar">▶</button>
+              <button type="button" class="switch" id="setSndLevel"
+                      role="switch" aria-checked="true" aria-labelledby="sndLevelLabel">
+                <span class="switch__thumb"></span>
+              </button>
+            </span>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="sndHabitLabel">Hábito cumplido</span>
+              <span class="field-row__hint">El sonido de subir de nivel cada vez que cumples un hábito.</span>
+            </span>
+            <span class="field-row__controls">
+              <button type="button" class="btn btn--ghost snd-test" data-snd-test="nivel" aria-label="Escuchar: Hábito cumplido" title="Escuchar">▶</button>
+              <button type="button" class="switch" id="setSndHabit"
+                      role="switch" aria-checked="true" aria-labelledby="sndHabitLabel">
+                <span class="switch__thumb"></span>
+              </button>
+            </span>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="sndPunishLabel">Misión de castigo</span>
+              <span class="field-row__hint">Al saltar un castigo, al cumplirlo o al no cumplirlo.</span>
+            </span>
+            <span class="field-row__controls">
+              <button type="button" class="btn btn--ghost snd-test" data-snd-test="sistema" aria-label="Escuchar: Misión de castigo" title="Escuchar">▶</button>
+              <button type="button" class="switch" id="setSndPunish"
+                      role="switch" aria-checked="true" aria-labelledby="sndPunishLabel">
+                <span class="switch__thumb"></span>
+              </button>
+            </span>
+          </div>
+          </div>
+          </div>
+        </details>
+
+        <!-- Detalles del Sistema (2.12.0): pequeños toques, cada uno con su
+             interruptor. -->
+        <details class="card fold fold--set" data-fold="set-details" style="--fold-tone: #e879f9">
+          <summary class="fold__head">
+            <span class="fold__icon" aria-hidden="true">✦&#xFE0E;</span>
+            <span class="fold__txt"><span class="fold__title" role="heading" aria-level="2">Detalles del Sistema</span><span class="fold__sub" data-fold-sum="set-details">—</span></span>
+            <button type="button" class="fold__pin" data-pin="set-details" aria-pressed="false" aria-label="Fijar arriba: Detalles del Sistema" title="Fijar arriba">📌</button>
+          </summary>
+          <div class="fold__body">
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="hpMpLabel">Barras de HP (vida) y MP (maná)</span>
+              <span class="field-row__hint">En la cabecera, en la ventana de estado y en el arranque, sobre 100. HP empieza en 100 y baja su parte con cada hábito a evitar en el que caes hoy (con 4, 25 cada uno); MP empieza en 0 y sube con cada cumplido.</span>
+            </span>
+            <button type="button" class="switch" id="setHpMp"
+                    role="switch" aria-checked="true" aria-labelledby="hpMpLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="habitRankLabel">Rango de cada hábito</span>
+              <span class="field-row__hint">Una letra de E a S en el icono de cada tarjeta, según su racha: D a los 3 días, C a los 7, B a los 14, A a los 30 y S a los 60. Los de rango S brillan.</span>
+            </span>
+            <button type="button" class="switch" id="setHabitRank"
+                    role="switch" aria-checked="true" aria-labelledby="habitRankLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="xpFlyLabel">La EXP vuela a la chapa</span>
+              <span class="field-row__hint">Al cumplir un hábito, el «+25 EXP» sale de la tarjeta, deja una estela y entra en la chapa de nivel, que late.</span>
+            </span>
+            <button type="button" class="switch" id="setXpFly"
+                    role="switch" aria-checked="true" aria-labelledby="xpFlyLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="countUpLabel">Cifras que suben contando</span>
+              <span class="field-row__hint">La EXP de la cabecera, la de la ventana de estado y la del arranque, y la cifra grande de las ventanas del Sistema, suben número a número.</span>
+            </span>
+            <button type="button" class="switch" id="setCountUp"
+                    role="switch" aria-checked="true" aria-labelledby="countUpLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="manaDustLabel">Llamas de maná</span>
+              <span class="field-row__hint">Fuego azul de fondo, desenfocado, con alguna línea de energía delante, en la ventana de estado y la pantalla de arranque.</span>
+            </span>
+            <button type="button" class="switch" id="setManaDust"
+                    role="switch" aria-checked="true" aria-labelledby="manaDustLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="appBadgeLabel">Aviso en el icono de la app</span>
+              <span class="field-row__hint" id="appBadgeHint">Con la app instalada: en el icono, los hábitos que faltan hoy, o un punto si hay un castigo en marcha.</span>
+            </span>
+            <button type="button" class="switch" id="setAppBadge"
+                    role="switch" aria-checked="true" aria-labelledby="appBadgeLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="newHabitWinLabel">Ventana al crear un hábito</span>
+              <span class="field-row__hint">«Nueva misión registrada», con su EXP al día y el atributo al que suma.</span>
+            </span>
+            <button type="button" class="switch" id="setNewHabitWin"
+                    role="switch" aria-checked="true" aria-labelledby="newHabitWinLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          </div>
+        </details>
+
         <!-- Misión de castigo (2.11.0): cuándo salta, cuánto dura, cuánto resta
              y la lista de castigos. El interruptor está en el Sistema. -->
-        <details class="card fold" data-fold="set-punish">
-          <summary class="fold__head"><h2 class="fold__title">Misión de castigo</h2></summary>
+        <details class="card fold fold--set" data-fold="set-punish" style="--fold-tone: #ff5c7a">
+          <summary class="fold__head">
+            <span class="fold__icon" aria-hidden="true">⚠&#xFE0E;</span>
+            <span class="fold__txt"><span class="fold__title" role="heading" aria-level="2">Misión de castigo</span><span class="fold__sub" data-fold-sum="set-punish">—</span></span>
+            <button type="button" class="fold__pin" data-pin="set-punish" aria-pressed="false" aria-label="Fijar arriba: Misión de castigo" title="Fijar arriba">📌</button>
+          </summary>
           <div class="fold__body">
           <p class="card__text">
             Al fallar hábitos a evitar, el Sistema te pone un castigo físico con cuenta atrás.
@@ -1165,6 +1379,16 @@
               <option value="50">−50 EXP</option>
             </select>
           </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="punishMajorLabel">Castigo mayor con HP a cero</span>
+              <span class="field-row__hint">Si caes en todos tus hábitos a evitar el mismo día: la estatua y toda tu lista de castigos de una vez, con el doble de tiempo y el doble de EXP en juego.</span>
+            </span>
+            <button type="button" class="switch" id="setPunishMajor"
+                    role="switch" aria-checked="true" aria-labelledby="punishMajorLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
           <div class="field">
             <label class="field__label" for="setPunishList">Castigos (uno por línea; sale uno al azar)</label>
             <textarea id="setPunishList" class="input punish-list" rows="5" spellcheck="false"></textarea>
@@ -1173,8 +1397,12 @@
           </div>
         </details>
 
-        <details class="card fold" data-fold="set-today">
-          <summary class="fold__head"><h2 class="fold__title">La pantalla Hoy</h2></summary>
+        <details class="card fold fold--set" data-fold="set-today" style="--fold-tone: #facc15">
+          <summary class="fold__head">
+            <span class="fold__icon" aria-hidden="true">☀&#xFE0E;</span>
+            <span class="fold__txt"><span class="fold__title" role="heading" aria-level="2">La pantalla Hoy</span><span class="fold__sub" data-fold-sum="set-today">—</span></span>
+            <button type="button" class="fold__pin" data-pin="set-today" aria-pressed="false" aria-label="Fijar arriba: La pantalla Hoy" title="Fijar arriba">📌</button>
+          </summary>
           <div class="fold__body">
           <p class="card__text">Qué se ve mientras marcas los hábitos del día.</p>
 
@@ -1220,6 +1448,36 @@
             </button>
           </div>
           <div class="field-row">
+            <span class="field-row__text">
+              <span id="showTasksLabel">Tareas sueltas</span>
+              <span class="field-row__hint">Cosas de una vez («Llamar al médico») bajo los hábitos: +10 EXP cada una, hasta 5 al día. Lo que no hagas pasa a mañana.</span>
+            </span>
+            <button type="button" class="switch" id="setShowTasks"
+                    role="switch" aria-checked="true" aria-labelledby="showTasksLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="miniGridLabel">Rejilla mini</span>
+              <span class="field-row__hint">Tres hábitos por fila (cuatro en pantallas anchas), solo con el icono, el nombre y el control, para marcar rápido.</span>
+            </span>
+            <button type="button" class="switch" id="setMiniGrid"
+                    role="switch" aria-checked="false" aria-labelledby="miniGridLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="shrinkHeaderLabel">Cabecera que se encoge</span>
+              <span class="field-row__hint">Al bajar, la cabecera queda en una franja fina con el nivel, la barra del día y el HP/MP. Toca el nivel para volver arriba.</span>
+            </span>
+            <button type="button" class="switch" id="setShrinkHeader"
+                    role="switch" aria-checked="true" aria-labelledby="shrinkHeaderLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
             <span id="freezeSwLabel">Comodín de congelar día</span>
             <button type="button" class="switch" id="setShowFreeze"
                     role="switch" aria-checked="true" aria-labelledby="freezeSwLabel">
@@ -1245,8 +1503,12 @@
 
         <!-- Para enseñar la app sin enseñar lo más personal. Solo cambia lo
              que se ve: los datos se siguen guardando y contando igual. -->
-        <details class="card fold" data-fold="set-privacy">
-          <summary class="fold__head"><h2 class="fold__title">Privacidad</h2></summary>
+        <details class="card fold fold--set" data-fold="set-privacy" style="--fold-tone: #a78bfa">
+          <summary class="fold__head">
+            <span class="fold__icon" aria-hidden="true">◐&#xFE0E;</span>
+            <span class="fold__txt"><span class="fold__title" role="heading" aria-level="2">Privacidad</span><span class="fold__sub" data-fold-sum="set-privacy">—</span></span>
+            <button type="button" class="fold__pin" data-pin="set-privacy" aria-pressed="false" aria-label="Fijar arriba: Privacidad" title="Fijar arriba">📌</button>
+          </summary>
           <div class="fold__body">
           <p class="card__text">
             Oculta lo más personal en toda la app, por si se la enseñas a alguien.
@@ -1286,10 +1548,12 @@
         </div>
         </details>
 
-        <details class="card fold" id="archivedCard" data-fold="set-habits">
+        <details class="card fold fold--set" id="archivedCard" data-fold="set-habits" style="--fold-tone: #fb923c">
           <summary class="fold__head">
-            <h2 class="fold__title">Todos tus hábitos</h2>
+            <span class="fold__icon" aria-hidden="true">☰&#xFE0E;</span>
+            <span class="fold__txt"><span class="fold__title" role="heading" aria-level="2">Todos tus hábitos</span><span class="fold__sub" data-fold-sum="set-habits">—</span></span>
             <span class="fold__count" id="allHabitsCount">—</span>
+            <button type="button" class="fold__pin" data-pin="set-habits" aria-pressed="false" aria-label="Fijar arriba: Todos tus hábitos" title="Fijar arriba">📌</button>
           </summary>
           <div class="fold__body">
           <p class="card__text">
@@ -1300,8 +1564,12 @@
           </div>
         </details>
 
-        <details class="card fold" data-fold="set-data">
-          <summary class="fold__head"><h2 class="fold__title">Tus datos</h2></summary>
+        <details class="card fold fold--set" data-fold="set-data" style="--fold-tone: #4ade80">
+          <summary class="fold__head">
+            <span class="fold__icon" aria-hidden="true">⇩&#xFE0E;</span>
+            <span class="fold__txt"><span class="fold__title" role="heading" aria-level="2">Tus datos</span><span class="fold__sub" data-fold-sum="set-data">—</span></span>
+            <button type="button" class="fold__pin" data-pin="set-data" aria-pressed="false" aria-label="Fijar arriba: Tus datos" title="Fijar arriba">📌</button>
+          </summary>
           <div class="fold__body">
           <p class="card__text">
             Todo se guarda en este navegador. Guarda una copia fuera —en Drive, en
@@ -1845,6 +2113,7 @@
 
       <div class="status-win__bar" aria-hidden="true"><span class="status-win__fill" id="stFill"></span></div>
       <p class="status-win__xp" id="stXp">—</p>
+      <div class="hpmp" id="stHpMp"></div>
 
       <ul class="status-win__stats" id="stStats"></ul>
       <ul class="status-win__attrs" id="stAttrs" aria-label="Atributos"></ul>

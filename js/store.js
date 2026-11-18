@@ -11,7 +11,7 @@ HT.store = (function () {
 
   const KEY = 'habitTracker.v1';
   const BACKUP_KEY = 'habitTracker.corrupt-backup';
-  const VERSION = 20;
+  const VERSION = 21;
   const SLOTS = ['morning', 'afternoon', 'night'];
   const MAX_NAME = 40;
   /* Las notas ya no se cortan a 500: desde la 1.7.0 tienen sección propia y
@@ -49,6 +49,19 @@ HT.store = (function () {
   const MAX_PUNISH_DAYS = 120;
   const MAX_FAILS = 99;      // tope de fallos apuntables en un día
 
+  /* Tareas sueltas (2.14.0): cosas de una vez que dan algo de EXP sin ser un
+     hábito ni contar para rachas, notas del día o HP/MP. Las que se quedan
+     sin hacer pasan al día siguiente; las hechas se guardan 60 días. */
+  const TASK_XP = 10;
+  const TASK_DAY_CAP = 5;    // tareas al día que pagan EXP (no se puede farmear)
+  const MAX_TASKS = 300;
+  const MAX_TASK_TEXT = 80;
+  const TASK_KEEP_DAYS = 60;
+
+  /* Hora de cumplimiento (2.14.0): minuto del día en que se marcó cumplido,
+     por hábito y día. Se guardan los últimos 120 días de cada uno. */
+  const MAX_DONE_DAYS = 120;
+
   /* Misiones semanales (2.6.0). Los tipos y lo que mide cada uno están en
      stats.js; aquí solo se guarda qué eligió el usuario. */
   const MISSION_TYPES = ['habit_count', 'avoid_clean', 'cap_avg', 'perfect_days', 'log_all'];
@@ -78,7 +91,7 @@ HT.store = (function () {
   // Empieza con el año: antes de esta fecha no se apunta nada (2.10.1).
   const SYSLOG_FROM = '2027-01-01';
   const SYSLOG_KINDS = ['habit', 'bonus', 'avoid', 'mission', 'penalty', 'refund', 'plan',
-                        'level', 'rank', 'achievement', 'goal', 'start', 'reset', 'attr', 'punish'];
+                        'level', 'rank', 'achievement', 'goal', 'start', 'reset', 'attr', 'punish', 'task'];
   // Atributos y letras posibles (2.10.5): para guardar la mejor alcanzada.
   const ATTR_CODES = ['STR', 'VIT', 'AGI', 'INT', 'SEN'];
   const GRADES = 'EDCBAS';
@@ -200,6 +213,14 @@ HT.store = (function () {
         sysTheme: true, sysBg: true, rankAccent: true, sysScan: true,
         streakPenalty: true,
         punishOn: true, punishFrom: 2, punishMins: 15, punishXp: 25, punishList: PUNISH_LIST.slice(),
+        // Detalles del Sistema (2.12.0) y apartados fijados de Ajustes.
+        habitRank: true, xpFly: true, countUp: true, manaDust: true, appBadge: true, newHabitWin: true,
+        // 2.13.0: barras de HP/MP, castigo mayor y cada sonido por separado.
+        hpMp: true, punishMajor: true,
+        sndWake: true, sndWindows: true, sndStatus: true, sndLevel: true, sndHabit: true, sndPunish: true,
+        pinnedFolds: [],
+        // 2.14.0: cabecera que se encoge, rejilla mini y tareas sueltas en Hoy.
+        shrinkHeader: true, miniGrid: false, showTasks: true,
         hideWeight: false, hideAvoid: false, hideNotes: false,
         blankPenalty: true,
         weightGoal: null
@@ -217,6 +238,8 @@ HT.store = (function () {
       goals: {},
       sysLog: {},
       punish: {},
+      tasks: {},
+      doneTimes: {},
       // El hábito que mide el atributo Fuerza en Progreso.
       trainingHabitId: training.id,
       game: {
@@ -731,6 +754,16 @@ HT.store = (function () {
   }
 
   /** Una misión de castigo: { id, at, task, reps, deadline, status, xp }. */
+  /** Apartados de Ajustes fijados (2.12.0): ids «set-…», sin repetir, como mucho 12. */
+  function cleanPinnedFolds(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    list.forEach(function (id) {
+      if (typeof id === 'string' && /^set-[a-z]{2,20}$/.test(id) && out.indexOf(id) < 0 && out.length < 12) out.push(id);
+    });
+    return out;
+  }
+
   function cleanPunishMission(m) {
     if (!isObj(m) || typeof m.id !== 'string' || !m.id) return null;
     const at = Number(m.at), deadline = Number(m.deadline);
@@ -738,11 +771,13 @@ HT.store = (function () {
     return {
       id: m.id.slice(0, 24),
       at: Math.round(at),
-      task: typeof m.task === 'string' ? m.task.slice(0, 60) : 'castigo',
+      // El castigo mayor (2.13.0) junta toda la lista: cabe más texto.
+      task: typeof m.task === 'string' ? m.task.slice(0, m.major ? 240 : 60) : 'castigo',
       reps: Math.max(0, Math.round(Number(m.reps) || 0)),
       deadline: Math.round(deadline),
       status: PUNISH_STATUS.indexOf(m.status) >= 0 ? m.status : 'active',
-      xp: Math.max(0, Math.round(Number(m.xp) || 0))
+      xp: Math.max(0, Math.round(Number(m.xp) || 0)),
+      major: m.major === true             // castigo mayor por HP a cero (2.13.0)
     };
   }
 
@@ -756,6 +791,52 @@ HT.store = (function () {
         base: Math.max(0, Math.floor(Number(d.base) || 0)),
         list: (Array.isArray(d.list) ? d.list : []).map(cleanPunishMission).filter(Boolean).slice(0, 30)
       };
+    });
+    return out;
+  }
+
+  /**
+   * Tareas sueltas: { id → { text, day, done, xp, t } }. `day` es el día en
+   * que se apuntó, `done` el día en que se hizo (o null), `xp` lo que pagó
+   * de verdad (0 si se pasó del tope del día), `t` el momento en que se creó.
+   * Las hechas hace más de 60 días se van; como mucho 300, las más nuevas.
+   */
+  function cleanTasks(raw) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    const desde = U.addDaysKey(U.todayKey(), -TASK_KEEP_DAYS);
+    Object.keys(raw)
+      .filter(function (id) { return /^k_[\w-]{1,30}$/.test(id) && isObj(raw[id]); })
+      .map(function (id) {
+        const x = raw[id];
+        const text = typeof x.text === 'string' ? x.text.trim().slice(0, MAX_TASK_TEXT) : '';
+        if (!text || !U.isValidKey(x.day)) return null;
+        const done = U.isValidKey(x.done) ? x.done : null;
+        return { id: id, v: {
+          text: text, day: x.day, done: done,
+          xp: done ? U.clamp(Math.round(Number(x.xp) || 0), 0, TASK_XP) : 0,
+          t: Math.max(0, Math.round(Number(x.t) || 0))
+        } };
+      })
+      .filter(function (x) { return x && !(x.v.done && x.v.done < desde); })
+      .sort(function (a, b) { return b.v.t - a.v.t; })
+      .slice(0, MAX_TASKS)
+      .forEach(function (x) { out[x.id] = x.v; });
+    return out;
+  }
+
+  /** { hábito → { día → minuto (0-1439) } }, solo de hábitos que existen. */
+  function cleanDoneTimes(raw, byId) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    Object.keys(raw).forEach(function (hid) {
+      if (!byId[hid] || !isObj(raw[hid])) return;
+      const dias = {};
+      Object.keys(raw[hid]).filter(U.isValidKey).sort().slice(-MAX_DONE_DAYS).forEach(function (k) {
+        const m = Math.round(Number(raw[hid][k]));
+        if (isFinite(m) && m >= 0 && m < 1440) dias[k] = m;
+      });
+      if (Object.keys(dias).length) out[hid] = dias;
     });
     return out;
   }
@@ -880,6 +961,29 @@ HT.store = (function () {
         punishMins: PUNISH_MINS.indexOf(Number(s.punishMins)) >= 0 ? Number(s.punishMins) : 15,
         punishXp: PUNISH_XP.indexOf(Number(s.punishXp)) >= 0 ? Number(s.punishXp) : 25,
         punishList: cleanPunishList(s.punishList),
+        // Detalles del Sistema (2.12.0): encendidos salvo que se apaguen.
+        habitRank: s.habitRank !== false,
+        xpFly: s.xpFly !== false,
+        countUp: s.countUp !== false,
+        manaDust: s.manaDust !== false,
+        appBadge: s.appBadge !== false,
+        newHabitWin: s.newHabitWin !== false,
+        // 2.13.0: encendidos salvo que se apaguen.
+        hpMp: s.hpMp !== false,
+        punishMajor: s.punishMajor !== false,
+        sndWake: s.sndWake !== false,
+        sndWindows: s.sndWindows !== false,
+        sndStatus: s.sndStatus !== false,
+        sndLevel: s.sndLevel !== false,
+        sndHabit: s.sndHabit !== false,
+        sndPunish: s.sndPunish !== false,
+        // Apartados de Ajustes fijados arriba (2.12.0), en el orden en que se fijaron.
+        pinnedFolds: cleanPinnedFolds(s.pinnedFolds),
+        // 2.14.0: encogerse al bajar y las tareas, encendidos; la rejilla
+        // mini, apagada salvo que se encienda.
+        shrinkHeader: s.shrinkHeader !== false,
+        miniGrid: s.miniGrid === true,
+        showTasks: s.showTasks !== false,
         showNotes: s.showNotes !== false,
         showFreeze: s.showFreeze !== false,
         showWeight: s.showWeight !== false,
@@ -923,6 +1027,11 @@ HT.store = (function () {
       // hábitos a evitar ya fallados cuando se empezó a contar ese día (el de
       // la actualización, o al encender el interruptor): esos no castigan.
       punish: cleanPunish(raw.punish),
+      // Tareas sueltas (v21): id → tarea. Objeto, como los objetivos, para
+      // que dos ventanas no se pisen al mezclar.
+      tasks: cleanTasks(raw.tasks),
+      // Hora de cumplimiento (v21): hábito → { día → minuto del día }.
+      doneTimes: cleanDoneTimes(raw.doneTimes, byId),
       // Hasta la v13 vivía en workout.linkedHabitId, junto a la tabla de
       // ejercicios. La tabla, las rutinas y las series se descartan aquí:
       // la sección salió en la 2.2.0 y el hábito es lo único que sigue.
@@ -2087,6 +2196,24 @@ HT.store = (function () {
       punishMins: PUNISH_MINS.indexOf(Number(next.punishMins)) >= 0 ? Number(next.punishMins) : 15,
       punishXp: PUNISH_XP.indexOf(Number(next.punishXp)) >= 0 ? Number(next.punishXp) : 25,
       punishList: cleanPunishList(next.punishList),
+      habitRank: next.habitRank !== false,
+      xpFly: next.xpFly !== false,
+      countUp: next.countUp !== false,
+      manaDust: next.manaDust !== false,
+      appBadge: next.appBadge !== false,
+      newHabitWin: next.newHabitWin !== false,
+      hpMp: next.hpMp !== false,
+      punishMajor: next.punishMajor !== false,
+      sndWake: next.sndWake !== false,
+      sndWindows: next.sndWindows !== false,
+      sndStatus: next.sndStatus !== false,
+      sndLevel: next.sndLevel !== false,
+      sndHabit: next.sndHabit !== false,
+      sndPunish: next.sndPunish !== false,
+      pinnedFolds: cleanPinnedFolds(next.pinnedFolds),
+      shrinkHeader: next.shrinkHeader !== false,
+      miniGrid: next.miniGrid === true,
+      showTasks: next.showTasks !== false,
       showNotes: next.showNotes !== false,
       showFreeze: next.showFreeze !== false,
       showWeight: next.showWeight !== false,
@@ -2456,6 +2583,65 @@ HT.store = (function () {
     return out;
   }
 
+  /* ── Tareas sueltas (2.14.0) ──────────────────────────────── */
+
+  /** Todas, como lista [{ id, text, day, done, xp, t }], de la más vieja a la más nueva. */
+  function getTasks() {
+    return Object.keys(state.tasks)
+      .map(function (id) { return Object.assign({ id: id }, state.tasks[id]); })
+      .sort(function (a, b) { return a.t - b.t; });
+  }
+
+  function addTask(text) {
+    const limpio = typeof text === 'string' ? text.trim().slice(0, MAX_TASK_TEXT) : '';
+    if (!limpio) return null;
+    const t = Date.now();
+    const id = 'k_' + t.toString(36) + Math.random().toString(36).slice(2, 6);
+    state.tasks[id] = { text: limpio, day: U.todayKey(), done: null, xp: 0, t: t };
+    commit('task:change', { id: id });
+    return Object.assign({ id: id }, state.tasks[id]);
+  }
+
+  /** Marca hecha (día y EXP pagada) o la desmarca (`dateKey` null). */
+  function setTaskDone(id, dateKey, xp) {
+    const k = state.tasks[id];
+    if (!k) return null;
+    k.done = U.isValidKey(dateKey) ? dateKey : null;
+    k.xp = k.done ? U.clamp(Math.round(Number(xp) || 0), 0, TASK_XP) : 0;
+    commit('task:change', { id: id });
+    return Object.assign({ id: id }, k);
+  }
+
+  function deleteTask(id) {
+    if (!state.tasks[id]) return false;
+    delete state.tasks[id];
+    commit('task:change', { id: id });
+    return true;
+  }
+
+  /* ── Hora de cumplimiento (2.14.0) ────────────────────────── */
+
+  /** { día → minuto } de un hábito (vacío si no hay). */
+  function getDoneTimes(habitId) {
+    return state.doneTimes[habitId] || {};
+  }
+
+  /** Apunta el minuto del día, o lo borra con `minutes` null. No avisa: va con el check. */
+  function setDoneTime(habitId, dateKey, minutes) {
+    if (!U.isValidKey(dateKey) || !getHabit(habitId)) return;
+    if (minutes === null || minutes === undefined) {
+      if (!state.doneTimes[habitId] || !(dateKey in state.doneTimes[habitId])) return;
+      delete state.doneTimes[habitId][dateKey];
+      if (!Object.keys(state.doneTimes[habitId]).length) delete state.doneTimes[habitId];
+    } else {
+      const m = Math.round(Number(minutes));
+      if (!isFinite(m) || m < 0 || m >= 1440) return;
+      if (!state.doneTimes[habitId]) state.doneTimes[habitId] = {};
+      state.doneTimes[habitId][dateKey] = m;
+    }
+    save();
+  }
+
   /* ── Penalización por perder la racha (2.10.6) ────────────── */
 
   function getStreakPenalties() { return state.game.streakPenalties; }
@@ -2510,6 +2696,9 @@ HT.store = (function () {
     getPunishDay: getPunishDay, startPunishDay: startPunishDay, setPunishBase: setPunishBase,
     addPunish: addPunish, setPunishStatus: setPunishStatus, getActivePunish: getActivePunish,
     PUNISH_LIST: PUNISH_LIST,
+    getTasks: getTasks, addTask: addTask, setTaskDone: setTaskDone, deleteTask: deleteTask,
+    TASK_XP: TASK_XP, TASK_DAY_CAP: TASK_DAY_CAP, MAX_TASK_TEXT: MAX_TASK_TEXT,
+    getDoneTimes: getDoneTimes, setDoneTime: setDoneTime,
     clearStreakPenalty: clearStreakPenalty,
     getState: getState, getSettings: getSettings, getGame: getGame, getLastError: getLastError,
     getHabits: getHabits, getArchivedHabits: getArchivedHabits, getHabit: getHabit,

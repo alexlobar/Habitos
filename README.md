@@ -3,7 +3,7 @@
 Seguimiento de hábitos en HTML, CSS y JavaScript vanilla. Sin dependencias, sin
 build, sin servidor: los datos viven en el `localStorage` del navegador.
 
-Versión documentada: **2.11.2** · esquema de datos **v20**.
+Versión documentada: **2.14.0** · esquema de datos **v21**.
 
 El sistema de experiencia, niveles, rangos, logros y rachas tiene su propio
 documento con el detalle completo: [`PROGRESION.md`](PROGRESION.md).
@@ -320,6 +320,121 @@ La 2.11.1 los pasó a Web Audio y en el móvil se quedaron mudos (en Android un
 `AudioContext` solo despierta con ciertos toques; en iPhone, además, calla con
 el modo silencio). La 2.11.2 vuelve a `<audio>`, que sí suena, y conserva la
 precarga y el salto del silencio.
+
+**Detalles del Sistema** (2.12.0). Apartado propio en Ajustes, con un
+interruptor para cada uno (todos encendidos de entrada):
+
+- *Rango de cada hábito*: una letra en la esquina del icono de cada tarjeta
+  según su racha (en los de evitar, días sin caer): E, D a los 3 días, C a los
+  7, B a los 14, A a los 30 y **S a los 60**, con los colores de los rangos del
+  jugador. Las de rango S llevan el borde violeta y la letra late (las de 100
+  días mantienen su dorado). `habitRankOf()` en `ui.js`.
+- *La EXP vuela a la chapa*: ya existía desde la 2.9.2 (`floatXp()`); ahora
+  deja una estela de dos copias más tenues y se puede apagar.
+- *Cifras que suben contando*: la EXP de la cabecera ya contaba (`countTo()`);
+  ahora también la cifra grande de las ventanas del Sistema («−25 EXP»,
+  «20 FLEXIONES», el nivel), la EXP y el nivel de la ventana de estado y los
+  del arranque (`countText()`). No cuenta lo que no sean enteros (una versión,
+  una hora).
+- *Llamas de maná* (hasta la 2.13.0, *polvo de maná*): hilos de fuego azul
+  medio, con la punta más clara, que suben ondeando por detrás de la ventana de
+  estado y de la pantalla de arranque, con un resplandor que respira abajo
+  (`manaDust()`; el span sube y su `::before` ondea con el eje abajo). Desde la
+  2.13.3 tienen **profundidad**, como una cámara con poco foco: al fondo el
+  doble de llamas (`.mana__far`, al 30 % y desenfocada la capa entera, que sale
+  más barato que difuminar cada una) y delante unas pocas **líneas de energía**
+  finas y nítidas que suben más deprisa y más arriba (`.mana__near`, al 45 %).
+  Va con *Efectos* y respeta *reducir movimiento*. El ajuste sigue llamándose
+  `manaDust`.
+- *Aviso en el icono de la app* (Badging API): con la app instalada, el número
+  de hábitos que faltan hoy, o solo un punto si hay una misión de castigo en
+  marcha. Funciona en Windows, macOS, ChromeOS e iPhone (con permiso de
+  notificaciones); **Chrome para Android, de momento, no lo admite**, y Ajustes
+  lo dice. Solo se toca el icono cuando cambia lo que tiene que enseñar.
+- *Ventana al crear un hábito*: «Nueva misión registrada», con el nombre, la
+  EXP que da (o el primer hito, en los de evitar), el atributo al que suma
+  según su categoría y los días que toca. Apagada, el aviso de siempre.
+
+**Barras de HP y MP** (2.13.0). HP son los *hit points*, la **vida**, y MP los
+*mana points*, el **maná**, como en los juegos de rol. En la cabecera (dos
+líneas finas bajo la barra del día), en la ventana de estado y en la pantalla
+de arranque, donde se llenan al aparecer. Desde la 2.13.4 van **sobre 100**:
+**HP** empieza en 100 y cada hábito a evitar en el que caes ese día le quita su
+parte (con 4, 25 cada uno: 100 → 75 → 50…); con 25 o menos la cifra se pone
+roja y la barra parpadea, y a 0 parpadea entera. **MP** empieza en 0 y cada
+hábito cumplido le suma su parte (con 9, unos 11 cada uno), hasta 100. Se
+redondea a enteros. Al pasar el dedo o el ratón, dice de dónde sale
+(«1 de 4 hábitos a evitar fallados hoy»). Sale de `St.dayStats()` (`slips`, `avoidTotal`,
+`done`, `total`), así que no guarda nada ni toca la EXP (`paintHpMp()`). Sin
+hábitos a evitar no hay barra de HP, y con *Ocultar los hábitos a evitar* se
+esconde. Se apaga en *Detalles del Sistema*.
+
+**Castigo mayor con HP a cero** (2.13.0). Si caes el mismo día en **todos** tus
+hábitos a evitar, salta una vez ese día el castigo mayor: la estatua en versión
+intensa (más roja, temblando, unos 3 s), «HP AGOTADO · CASTIGO MAYOR» y **toda
+tu lista de castigos de una vez**, con el doble de tiempo (30 min como mínimo)
+y **el doble de EXP en juego** (−50 de entrada; también puede bajar de nivel).
+Va aparte de los castigos normales, en la misma barra roja (más intensa, «Castigo
+mayor»), y se cumple igual, con *Cumplida*. Si deshaces un fallo y el HP sube,
+se cancela sin coste; los fallos de antes de activar los castigos no lo
+disparan. Interruptor en Ajustes → *Misión de castigo* (`syncMajorPunish()`,
+misiones con `major: true`).
+
+**Sonidos uno por uno** (2.13.0). Apartado *Sonidos* en Ajustes: el interruptor
+general y uno por sonido, cada uno con un botón ▶ para escucharlo aunque esté
+apagado: *despertar* («Okiro»; apagado, el arranque ya no pide el toque),
+*ventanas del Sistema*, *ventana de estado*, *subida de nivel*, *hábito
+cumplido* (2.13.1: el mismo sonido de subir de nivel cada vez que cumples un
+hábito, desde `withScoring()`) y *misión de castigo* (la ventana al saltar, al
+cumplirlo y al no cumplirlo). `playFile(nombre, ajuste, forzar)`.
+
+Desde la 2.13.2 el sonido de subida de nivel (también el de hábito cumplido)
+suena **la mitad**: `SOUND_FILES.nivel.cut = 0.5` corta a la mitad de lo que se
+oye (de `from` a `end`, el último tramo audible, medido al cargar) mirando la
+posición real del audio, con 0,15 s de desvanecido (`cutSound()`). En iPhone,
+donde el volumen no se puede tocar, se para sin desvanecido. El archivo no se
+toca.
+
+**Tareas sueltas** (2.14.0). Una tarjeta en Hoy, bajo los hábitos, para cosas
+de una vez («Llamar al médico»): se escriben y se añaden con Intro o con +.
+Hacer una da **+10 EXP**, solo las 5 primeras de cada día (las demás se marcan
+pero no suman, y la tarjeta lo dice); desmarcarla o borrarla devuelve lo que
+pagó. Suena como un hábito cumplido. Las que no haces **pasan al día siguiente**
+con «De ayer» o «Desde el 16 nov · 3 días»; las hechas hoy quedan tachadas al
+final y desaparecen mañana. No cuentan para rachas, nota del día, HP/MP ni días
+en blanco. Solo salen mirando hoy. Se guardan en `tasks` (id → `{ text, day,
+done, xp, t }`); las hechas hace más de 60 días se borran solas. Interruptor en
+*Ajustes → La pantalla Hoy*.
+
+**A qué hora lo cumples** (2.14.0). Al marcar un hábito como cumplido **el mismo
+día** se apunta la hora (`doneTimes`: hábito → día → minuto; desmarcarlo la
+borra; corregir un día pasado no la toca). En su ficha, la tarjeta *A qué hora
+lo cumples* dice la hora típica —la mediana de las últimas 30 veces, redondeada
+a 5 minutos, con la franja («por la mañana»)— y una barra por cada hora del
+día, con la más repetida resaltada. Con menos de 3 veces lo avisa. Los hábitos a
+evitar no la tienen. Se guardan 120 días por hábito.
+
+**Cabecera que se encoge** (2.14.0). Al bajar más de 90 px en cualquier
+pantalla, la cabecera queda en una franja fina: una chapita «NV 3», la barra del
+día, el «3/9», la nota y el HP/MP en dos columnas. Se despliega al volver arriba
+(por debajo de 30 px; el margen evita que tiemble) y tocar la chapita sube del
+todo. En páginas cortas no se encoge. Interruptor en *Ajustes → La pantalla Hoy*
+(`shrinkHeader`, encendido de entrada).
+
+**Rejilla mini** (2.14.0). Hoy en tres columnas (cuatro desde 600 px): cada
+tarjeta solo con icono, nombre en dos líneas, su control (check, − y +, franjas
+o campo) y la barrita de progreso, todo más pequeño, para marcar rápido. Sin la
+ficha de EXP ni el porcentaje. Interruptor en *Ajustes → La pantalla Hoy*
+(`miniGrid`, apagado de entrada; `data-mini-grid` en `<html>`).
+
+**Ajustes plegados con resumen y chincheta** (2.12.0). Cada apartado de
+Ajustes lleva un icono con su color, el título y **una línea con lo elegido**
+(«Tema oscuro · letra normal · controles compactos · con efectos»), que se
+recalcula en cada pintado (`FOLD_SUMS` en `ui.js`). La chincheta 📌 lo **fija
+arriba y siempre abierto**; los fijados van en el orden en que se fijaron y,
+al desfijarlo, vuelve a su sitio plegado. Los fijados se guardan en
+`settings.pinnedFolds`, así que van en la copia; qué apartados dejaste
+abiertos lo sigue recordando este navegador (`habitTracker.folds`).
 
 **La estatua sola** (2.11.1). Al saltar una misión de castigo, y al no
 cumplirla, la estatua aparece primero sola a pantalla completa: sale de la
@@ -765,6 +880,15 @@ Una sola clave, `habitTracker.v1`:
     // privacidad: ocultan en toda la app, no solo en Hoy (2.3.0)
     "hideWeight": false, "hideAvoid": false, "hideNotes": false,
     "blankPenalty": true,             // −25 EXP por día en blanco (2.6.0)
+    // Detalles del Sistema (2.12.0), encendidos salvo que se apaguen
+    "habitRank": true, "xpFly": true, "countUp": true, "manaDust": true,
+    "appBadge": true, "newHabitWin": true,
+    "pinnedFolds": ["set-punish"],    // apartados de Ajustes fijados, en orden
+    // 2.13.0: barras de HP/MP, castigo mayor y cada sonido (todos encendidos)
+    "hpMp": true, "punishMajor": true,
+    "sndWake": true, "sndWindows": true, "sndStatus": true, "sndLevel": true, "sndHabit": true, "sndPunish": true,
+    // 2.14.0: cabecera que se encoge, rejilla mini y tareas sueltas
+    "shrinkHeader": true, "miniGrid": false, "showTasks": true,
     "backupDays": 14,                 // aviso de copia: 0, 7, 14 o 30 días
     "streakGoal": "2",                // "1" | "2" | "3" | "quarter" | "half"
     "weekStart": 1,                   // fijo en lunes desde la 1.6.5
@@ -938,6 +1062,21 @@ primer día de castigos que se crea toma como base los fallos que ya hubiera ese
 día, para no castigar lo de antes de actualizar. Sube el número para que una
 ventana con la 2.10.x, que no conoce `punish`, deje de guardar en vez de
 borrarlo al sanear.
+
+La 2.12.0 añade ajustes que el saneado rellena sin migración ni cambio de
+esquema: los seis de *Detalles del Sistema* (encendidos salvo que se apaguen) y
+`pinnedFolds` (ids `set-…` sin repetir, como mucho 12). La 2.13.0, igual: los
+siete ajustes nuevos se rellenan encendidos y las misiones de `punish` ganan
+`major` (false salvo en el castigo mayor, cuyo texto admite hasta 240 letras).
+La 2.13.1 suma `sndHabit`, que también se rellena encendido.
+
+La **2.14.0 sube el esquema a la v21** porque añade dos colecciones nuevas:
+`tasks` (tareas sueltas, id → tarea, objeto para que dos ventanas no se pisen)
+y `doneTimes` (hora de cumplimiento, hábito → día → minuto). Las dos empiezan
+vacías, sin migración. Sube el número para que una ventana con la 2.13.x, que
+no las conoce, deje de guardar en vez de borrarlas al sanear. Los tres ajustes
+nuevos (`shrinkHeader`, `showTasks` encendidos; `miniGrid` apagado) se rellenan
+solos.
 
 ### Varias ventanas a la vez (2.3.4)
 
