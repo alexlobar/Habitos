@@ -103,6 +103,109 @@ HT.stats = (function () {
     return round5(earnedOn(dateKey) * (ratio >= 1 ? XP.perfectDayPct : XP.goodDayPct));
   }
 
+  /* ── Estados alterados (2.15.0) ───────────────────────────
+     Al empezar el día, lo que pasó el anterior deja estados que suben o bajan
+     un porcentaje de la EXP de los hábitos de hoy. Se fijan una vez
+     (S.setDayBuff) y ya no cambian, aunque luego corrijas ayer: así marcar y
+     desmarcar siempre cuadra. Van como un bono aparte, sobre lo ganado en el
+     día entero y redondeado a 5, igual que el de día perfecto: aplicado
+     hábito a hábito, el 5 % de 25 se perdería en el redondeo. ─────────── */
+  const BUFFS = [
+    { id: 'disciplina',    icon: '⚔', name: 'Disciplina',    pct: 5,   good: true,
+      why: 'Llevas 7 días o más de racha ◈.' },
+    { id: 'concentracion', icon: '✦', name: 'Concentración', pct: 5,   good: true,
+      why: 'Ayer cumpliste todos tus hábitos (MP al 100).' },
+    { id: 'fatiga',        icon: '☁', name: 'Fatiga',        pct: -10, good: false,
+      why: 'Ayer no cumpliste una misión de castigo.' },
+    { id: 'herido',        icon: '✚', name: 'Herido',        pct: -5,  good: false,
+      why: 'Ayer caíste en todos tus hábitos a evitar (HP a 0).' }
+  ];
+
+  function buffById(id) {
+    return BUFFS.filter(function (b) { return b.id === id; })[0] || null;
+  }
+
+  /** Los estados que tocarían `dateKey` según lo que pasó el día anterior. */
+  function computeBuffs(dateKey) {
+    const ayer = U.addDaysKey(dateKey, -1);
+    const d = dayStats(ayer);
+    const ids = [];
+    if (streakValue(ayer) === 'done' && dayStreak(ayer) >= 7) ids.push('disciplina');
+    if (d.total && d.perfect) ids.push('concentracion');
+    const castigos = S.getPunishDay(ayer);
+    if (castigos && castigos.list.some(function (m) { return m.status === 'failed'; })) ids.push('fatiga');
+    if (d.avoidTotal && d.slips >= d.avoidTotal) ids.push('herido');
+    const pct = ids.reduce(function (s, id) { return s + buffById(id).pct; }, 0);
+    return { ids: ids, pct: pct };
+  }
+
+  /** Los estados ya fijados de ese día: [{ id, icon, name, pct, good, why }]. */
+  function buffsOf(dateKey) {
+    const b = S.getDayBuff(dateKey);
+    return b ? b.ids.map(buffById).filter(Boolean) : [];
+  }
+
+  function buffPct(dateKey) {
+    const b = S.getDayBuff(dateKey);
+    return b ? b.pct : 0;
+  }
+
+  /** EXP que suman (o quitan) los estados ese día, sobre lo ganado en hábitos. */
+  function dayBuffXp(dateKey) {
+    const pct = buffPct(dateKey);
+    return pct ? round5(earnedOn(dateKey) * pct / 100) : 0;
+  }
+
+  /* ── Rivales (2.16.0) ─────────────────────────────────────
+     Tú contra ti: la EXP de hábitos de los últimos 7 días (con bonos y
+     estados) contra la de los 7 días que acababan hace 30, 90, 180 y 270
+     días. Solo cuenta lo que sale de tus registros, que se puede rehacer
+     para cualquier día: tareas, misiones y penalizaciones no entran. ──── */
+  const RIVALS = [
+    { days: 30,  name: 'Tú hace 30 días' },
+    { days: 90,  name: 'Tú hace 3 meses' },
+    { days: 180, name: 'Tú hace 6 meses' },
+    { days: 270, name: 'Tú hace 9 meses' }
+  ];
+
+  /** EXP de hábitos de los `n` días que acaban en `endKey`. */
+  function habitXpWindow(endKey, n) {
+    let total = 0;
+    for (let i = 0; i < n; i++) {
+      const k = U.addDaysKey(endKey, -i);
+      total += earnedOn(k) + dayBonus(k) + dayBuffXp(k);
+    }
+    return total;
+  }
+
+  /** [{ days, name, past, now, ok }]: `ok` false si entonces aún no usabas la app. */
+  function rivals(todayKey) {
+    const desde = firstHabitDay();
+    const ahora = habitXpWindow(todayKey, 7);
+    return RIVALS.map(function (r) {
+      const fin = U.addDaysKey(todayKey, -r.days);
+      const ok = !!desde && U.addDaysKey(fin, -6) >= desde;
+      return { days: r.days, name: r.name, past: ok ? habitXpWindow(fin, 7) : 0, now: ahora, ok: ok };
+    });
+  }
+
+  /* ── Enemigos derrotados (2.16.0) ─────────────────────────
+     Cada día ya cerrado que aguantaste sin caer en un hábito a evitar (o
+     sin pasarte del máximo) es un enemigo derrotado. Hoy no cuenta hasta
+     que acabe. */
+  function enemiesOf(habit, todayKey) {
+    if (!isAvoid(habit)) return 0;
+    let n = 0;
+    for (let k = habit.createdAt; k < todayKey; k = U.addDaysKey(k, 1)) {
+      if (isActiveOn(habit, k) && isComplete(habit, S.getLog(habit.id, k))) n++;
+    }
+    return n;
+  }
+
+  function enemiesDefeated(todayKey) {
+    return S.getHabits(true).reduce(function (s, h) { return s + enemiesOf(h, todayKey); }, 0);
+  }
+
   /**
    * Lo que todavía está en juego hoy: cuántos hábitos faltan y cuánta EXP
    * darían si se cumplieran todos. Es lo que pintan las barras en gris.
@@ -120,9 +223,13 @@ HT.stats = (function () {
     const todo = habits.reduce(function (s, h) { return s + habitXp(h, dateKey); }, 0);
     const bonusPleno = round5(todo * XP.perfectDayPct);
 
+    // Los estados del día (2.15.0) también: lo que sumarían (o quitarían) con todo hecho.
+    const pct = buffPct(dateKey);
+    const buffPleno = pct ? round5(todo * pct / 100) : 0;
+
     return {
       habits: faltan,
-      xp: todo - earnedOn(dateKey) + (bonusPleno - dayBonus(dateKey))
+      xp: todo - earnedOn(dateKey) + (bonusPleno - dayBonus(dateKey)) + (buffPleno - dayBuffXp(dateKey))
     };
   }
 
@@ -2160,6 +2267,9 @@ HT.stats = (function () {
     XP: XP, RANKS: RANKS, XP_TABLE: XP_TABLE,
     POINTS_PER_HABIT: POINTS_PER_HABIT,
     dayBonus: dayBonus, earnedOn: earnedOn,
+    BUFFS: BUFFS, computeBuffs: computeBuffs, buffsOf: buffsOf, buffPct: buffPct, dayBuffXp: dayBuffXp,
+    rivals: rivals, enemiesOf: enemiesOf, enemiesDefeated: enemiesDefeated,
+    streakValue: streakValue,
     ACHIEVEMENTS: ACHIEVEMENTS,
 
     xpForLevel: xpForLevel, levelFromXp: levelFromXp,

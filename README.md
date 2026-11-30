@@ -3,7 +3,7 @@
 Seguimiento de hábitos en HTML, CSS y JavaScript vanilla. Sin dependencias, sin
 build, sin servidor: los datos viven en el `localStorage` del navegador.
 
-Versión documentada: **2.14.0** · esquema de datos **v21**.
+Versión documentada: **2.16.0** · esquema de datos **v22**.
 
 El sistema de experiencia, niveles, rangos, logros y rachas tiene su propio
 documento con el detalle completo: [`PROGRESION.md`](PROGRESION.md).
@@ -394,6 +394,81 @@ oye (de `from` a `end`, el último tramo audible, medido al cargar) mirando la
 posición real del audio, con 0,15 s de desvanecido (`cutSound()`). En iPhone,
 donde el volumen no se puede tocar, se para sin desvanecido. El archivo no se
 toca.
+
+**Zona de penalización** (2.16.0). Tras la ventana de un castigo —el normal, al
+apuntar fallos en hábitos a evitar, y el mayor—, justo después de la estatua,
+la pantalla entera se vuelve un **desierto rojo**: cielo granate, un sol pálido,
+tres capas de dunas y arena que vuela de lado. Encima, «ZONA DE PENALIZACIÓN»,
+la **cuenta atrás en grande** (roja y latiendo en los 2 últimos minutos), el
+castigo (o la lista entera en el mayor, que además tiembla), lo que cuesta no
+cumplirlo y dos botones: *Cumplida* (pide la misma confirmación que la barra) y
+*Minimizar*. Minimizada queda la barra roja de siempre; **tocarla** (fuera de
+*Cumplida*) la vuelve a abrir, y Escape la minimiza. Se cierra sola al cumplir
+o caducar todos los castigos. Interruptor en *Misión de castigo*
+(`punishZone`).
+
+**Aura del jugador** (2.16.0). La chapa del nivel desprende llamas según tu
+estado: **azules** desde 7 días de racha ◈, **moradas** desde 30, **doradas**
+desde 100, y **grises y apagadas** si hoy arrastras Fatiga o Herido (manda
+sobre la racha). Sin racha ni estados malos, nada. `paintAura()` en cada pintado
+de la cabecera (`data-aura` en la chapa). Interruptor en *Detalles del Sistema*.
+
+**Rivales** (2.16.0). En la ventana de estado, tú contra ti: tu EXP de hábitos
+de los últimos 7 días (con bonos y estados) contra la de los 7 días que
+acababan **hace 30 días, 3 meses, 6 y 9 meses** (`St.rivals()`), en verde si vas
+por delante y en rojo si no; «aún sin datos» si entonces no usabas la app.
+Tareas, misiones y penalizaciones no cuentan: solo lo que se puede rehacer de
+tus registros. Superar a uno abre «RIVAL SUPERADO» (una vez por semana y rival,
+`game.rivalWeek`; si caen varios a la vez, una sola ventana con el más lejano).
+La primera vez, al actualizar, se apunta sin celebrar. Interruptor en *Detalles
+del Sistema*.
+
+**Enemigos derrotados** (2.16.0). Cada día ya cerrado sin caer en un hábito a
+evitar (o sin pasarte del máximo) es un enemigo derrotado. El total sale en la
+ventana de estado («⚔ Enemigos derrotados») y el de cada hábito en su ficha
+(«⚔ 41 enemigos derrotados»). Con *Ocultar los hábitos a evitar*, no sale.
+
+**Estados alterados** (2.15.0). Lo que pasó ayer deja estados que cambian la EXP
+de tus hábitos hoy: **Disciplina** (racha ◈ de 7 días o más, +5 %),
+**Concentración** (ayer todo cumplido, +5 %), **Fatiga** (ayer caducó un
+castigo, −10 %) y **Herido** (ayer HP a 0, −5 %). Se fijan una vez al empezar el
+día y van como un bono aparte sobre lo ganado en hábitos (el detalle, en
+PROGRESION). Salen en la ventana de estado (icono, nombre, por qué y efecto), en
+la barra HUD y al principio de la ventana de misiones diarias. Interruptor en
+*Estilo del Sistema*.
+
+**Barra HUD** (2.15.0). En Hoy, bajo el título: «NV 3 · RANGO E · ◈ 12 · STR B»
+(el atributo más alto con su letra), los estados del día como chapitas (al
+pasar el dedo dicen por qué) y **«Hoy: 125 / 340 EXP»** con su barra: lo ganado
+hoy —hábitos, bonos, estados y tareas— contra lo que darías cumpliéndolo todo.
+Solo mirando hoy. Interruptor en *La pantalla Hoy*.
+
+**Racha en peligro** (2.15.0). Desde las 20:00, si la racha ◈ sigue viva pero
+hoy aún no llegas al listón, una ventana **ámbar** que late: «ADVERTENCIA · 12
+días de racha · Se romperá a las 00:00 · Faltan 2 misiones». Una vez al día (se
+apunta en `game.warnSeen`), al abrir, al volver a la app o con ella abierta (se
+mira cada minuto). Sin efectos, un aviso. Interruptor en *Estilo del Sistema*.
+
+**Saludo del Sistema** (2.15.0). La ventana de misiones diarias empieza con
+«Buenos días, jugador» (6–14 h), «Buenas tardes» (14–21 h) o «Buenas noches».
+
+**Objetivos e hitos como ventanas del Sistema** (2.15.0). Cumplir un objetivo
+abre «OBJETIVO CUMPLIDO» en dorado, con la cifra y el hábito; un hito de un
+hábito a evitar, «HITO ALCANZADO · +50 EXP» en verde agua. Con los hábitos a
+evitar ocultos no sale el nombre (la EXP se cobra igual). Sin efectos, los
+avisos de siempre.
+
+**La estatua al arrancar** (2.15.0). El primer arranque del día, si ayer caducó
+una misión de castigo, sale la estatua y «EL SISTEMA NO OLVIDA» con lo que costó
+y, si toca, que hoy arrastras Fatiga. Si el castigo caducó justo al abrir (con
+la app cerrada), ya lo enseña la ventana de castigo no cumplido y no se repite.
+
+**Temas de color por pestañas** (2.15.0). En *Preferencias → Tema de color*:
+Cazador (azul), Monarca (morado), Carmesí (rojo), Esmeralda (verde) o Dorado, y
+debajo **en qué pestañas se aplica** (Hoy, Histórico, Notas, Sistema, Ajustes;
+la ficha de un hábito va con Hoy y el Plan con Histórico). En las demás manda lo
+de siempre: el color del rango o el de Preferencias. Cambia el acento de toda la
+app al cambiar de pestaña (`effectiveAccent()` mira la vista).
 
 **Tareas sueltas** (2.14.0). Una tarjeta en Hoy, bajo los hábitos, para cosas
 de una vez («Llamar al médico»): se escriben y se añaden con Intro o con +.
@@ -889,6 +964,12 @@ Una sola clave, `habitTracker.v1`:
     "sndWake": true, "sndWindows": true, "sndStatus": true, "sndLevel": true, "sndHabit": true, "sndPunish": true,
     // 2.14.0: cabecera que se encoge, rejilla mini y tareas sueltas
     "shrinkHeader": true, "miniGrid": false, "showTasks": true,
+    // 2.15.0: tema de color y sus pestañas, aviso de racha, HUD y estados
+    "accentTheme": "none",            // "hunter" | "monarch" | "crimson" | "emerald" | "gold"
+    "themeTabs": ["today", "week", "notes", "progress", "settings"],
+    "streakWarn": true, "showHud": true, "buffsOn": true,
+    // 2.16.0: zona de penalización, aura y rivales (encendidos)
+    "punishZone": true, "aura": true, "rivals": true,
     "backupDays": 14,                 // aviso de copia: 0, 7, 14 o 30 días
     "streakGoal": "2",                // "1" | "2" | "3" | "quarter" | "half"
     "weekStart": 1,                   // fijo en lunes desde la 1.6.5
@@ -1077,6 +1158,17 @@ vacías, sin migración. Sube el número para que una ventana con la 2.13.x, que
 no las conoce, deje de guardar en vez de borrarlas al sanear. Los tres ajustes
 nuevos (`shrinkHeader`, `showTasks` encendidos; `miniGrid` apagado) se rellenan
 solos.
+
+La **2.15.0 sube a la v22**: `game.dayBuffs` (estados fijados por día, de los
+que depende devolver bien la EXP) y `game.warnSeen`, más cinco ajustes que se
+rellenan solos (`accentTheme: 'none'`, `themeTabs` con las cinco pestañas,
+`streakWarn`, `showHud` y `buffsOn` encendidos). Sin migración. Sube el número
+para que una ventana con la 2.14.x no borre los estados ya fijados al guardar.
+
+La 2.16.0 sigue en la v22: añade `game.rivalWeek` (rival → lunes en que ya se
+celebró) y tres ajustes encendidos (`punishZone`, `aura`, `rivals`), que se
+rellenan solos. Si una ventana vieja borrase `rivalWeek`, como mucho se repetiría
+una ventana de rival.
 
 ### Varias ventanas a la vez (2.3.4)
 

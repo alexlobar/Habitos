@@ -5,7 +5,7 @@ logros y las rachas. El `README.md` lo resume; esto es el detalle, pensado para
 consultarlo cuando haya que tocar la curva, añadir una recompensa o entender por
 qué una racha se ha roto.
 
-Versión documentada: **2.14.0** · esquema de datos **v21**.
+Versión documentada: **2.16.0** · esquema de datos **v22**.
 
 Todas las cuentas viven en `js/stats.js`. Ninguna vista las repite: piden el
 dato y pintan lo que reciben.
@@ -93,6 +93,7 @@ los bonos se redondean con `round5()`.
 | Cumplir las tres misiones de la semana | **+50** extra |
 | Día que acaba en blanco (2.6.0) | **−25**, nunca por debajo del inicio de tu nivel; se devuelve si lo rellenas |
 | Hacer una tarea suelta (2.14.0) | **10**, solo las 5 primeras de cada día; se devuelve al desmarcarla o borrarla |
+| Estados alterados del día (2.15.0) | **±%** de lo ganado en hábitos ese día: Disciplina +5, Concentración +5, Fatiga −10, Herido −5 |
 
 Las misiones y los días en blanco tienen su propia sección más abajo (11).
 
@@ -696,6 +697,31 @@ misión con `major: true`: toda la lista de castigos, `max(30, punishMins × 2)`
 minutos y, si caduca, `punishXp × 2` de EXP (también puede bajar de nivel, nunca
 de 0). No cuenta entre los castigos normales y se cancela si el HP vuelve a
 subir. Se apaga con `settings.punishMajor`.
+
+### Estados alterados (2.15.0)
+
+Al empezar el día —al abrir la app o al pasar la medianoche con ella abierta—
+`lockBuffs()` mira **lo que pasó ayer** (`St.computeBuffs()`) y fija los
+estados de hoy en `game.dayBuffs` (día → `{ ids, pct }`). Se fijan **una sola
+vez** y ya no cambian aunque luego corrijas ayer: así marcar y desmarcar un
+hábito siempre devuelve lo mismo que dio.
+
+| Estado | Cuándo | Efecto |
+|---|---|---:|
+| ⚔ Disciplina | ayer la racha ◈ se cumplió y llega a 7 días o más | **+5 %** |
+| ✦ Concentración | ayer cumpliste todos los hábitos (MP al 100) | **+5 %** |
+| ☁ Fatiga | ayer caducó una misión de castigo | **−10 %** |
+| ✚ Herido | ayer caíste en todos los hábitos a evitar (HP a 0) | **−5 %** |
+
+Se suman (de −15 % a +10 %) y se aplican como **un bono aparte** sobre la EXP
+ganada en hábitos ese día, redondeado a 5 (`St.dayBuffXp()`), igual que el de
+día perfecto: aplicado hábito a hábito, el 5 % de 25 se perdería en el
+redondeo. `withScoring()` lo pide antes y después y paga la diferencia (con
+`k: 'buff'` en el registro), así que puede restar: con Fatiga, cumplir hábitos
+da algo menos. No toca bonos, tareas, misiones ni hitos. Un día en que no se
+abrió la app no tiene estados. Con *Estados alterados* apagado, los días nuevos
+se fijan sin estados (los ya fijados se respetan). `St.pendingToday()` también
+los cuenta, así que «En juego hoy» y la barra HUD salen con ellos.
 
 ### Tareas sueltas (2.14.0)
 

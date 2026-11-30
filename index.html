@@ -3,7 +3,7 @@
      permite detectar que el navegador está sirviendo un index.html de una
      versión y unos .js de otra: esa mezcla dejaba la app pintada pero sin
      un solo botón que respondiera. -->
-<html lang="es" data-theme="dark" data-build="2.14.0">
+<html lang="es" data-theme="dark" data-build="2.16.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -114,8 +114,10 @@
           </div>
         </div>
 
-        <button type="button" class="level-badge" id="levelBadge" data-rank="e"
+        <button type="button" class="level-badge" id="levelBadge" data-rank="e" data-aura=""
                 aria-label="Nivel 0, 0 de XP. Abrir el Sistema">
+          <!-- Aura del jugador (2.16.0): llamas según la racha y los estados. -->
+          <span class="aura" id="levelAura" aria-hidden="true"></span>
           <span class="level-badge__ring" id="levelRing" style="--ring-pct:0">
             <span class="level-badge__num" id="levelNum">0</span>
           </span>
@@ -155,6 +157,19 @@
           <button type="button" class="btn btn--primary" id="btnAddHabit">
             <span aria-hidden="true">+</span> Nuevo hábito
           </button>
+        </div>
+
+        <!-- Barra HUD (2.15.0): nivel, rango, racha, mejor atributo, estados
+             del día y la EXP de hoy. Solo mirando hoy. -->
+        <div class="hud" id="hud" hidden>
+          <div class="hud__top">
+            <p class="hud__line" id="hudLine"></p>
+            <span class="hud__buffs" id="hudBuffs" hidden></span>
+          </div>
+          <div class="hud__xp">
+            <span class="hud__xp-text" id="hudXp">—</span>
+            <span class="hud__bar" aria-hidden="true"><span class="hud__fill" id="hudXpFill"></span></span>
+          </div>
         </div>
 
         <!-- Resumen de la semana pasada: sale de lunes a miércoles hasta que
@@ -940,6 +955,9 @@
           <li class="stat"><p class="stat__value" id="hTotal">—</p><p class="stat__label" id="hTotalLabel">EXP ganada</p></li>
         </ul>
 
+        <!-- Enemigos derrotados (2.16.0): solo en los de evitar. -->
+        <p class="h-enemies" id="hEnemies" hidden>—</p>
+
         <!-- A qué atributo del Sistema suma este hábito (2.7.3). -->
         <article class="card" id="hAttrCard" aria-labelledby="hAttrTitle">
           <header class="card__head"><h2 class="card__title" id="hAttrTitle">Atributos</h2></header>
@@ -1027,6 +1045,28 @@
               <button type="button" class="btn btn--ghost" id="btnResetAccent">Restablecer</button>
               <input type="color" id="setAccent" class="input input--color" value="#4361ee">
             </span>
+          </div>
+          <!-- Temas de acento (2.15.0): un color fijo en las pestañas que elijas. -->
+          <div class="field-row">
+            <span class="field-row__text">
+              <label for="setAccentTheme">Tema de color</label>
+              <span class="field-row__hint">Un color para la app en las pestañas marcadas abajo. En las demás, el de siempre (el del rango o el tuyo).</span>
+            </span>
+            <select id="setAccentTheme" class="input input--select field-row__controls">
+              <option value="none">Ninguno</option>
+              <option value="hunter">Cazador (azul)</option>
+              <option value="monarch">Monarca (morado)</option>
+              <option value="crimson">Carmesí (rojo)</option>
+              <option value="emerald">Esmeralda (verde)</option>
+              <option value="gold">Dorado</option>
+            </select>
+          </div>
+          <div class="theme-tabs" id="themeTabs" role="group" aria-label="Pestañas con el tema de color">
+            <button type="button" class="theme-tab" data-theme-tab="today" aria-pressed="true">Hoy</button>
+            <button type="button" class="theme-tab" data-theme-tab="week" aria-pressed="true">Histórico</button>
+            <button type="button" class="theme-tab" data-theme-tab="notes" aria-pressed="true">Notas</button>
+            <button type="button" class="theme-tab" data-theme-tab="progress" aria-pressed="true">Sistema</button>
+            <button type="button" class="theme-tab" data-theme-tab="settings" aria-pressed="true">Ajustes</button>
           </div>
           <div class="field-row">
             <span class="field-row__text">
@@ -1127,6 +1167,27 @@
             </span>
             <button type="button" class="switch" id="setRankAccent"
                     role="switch" aria-checked="true" aria-labelledby="rankAccentLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <!-- Estados alterados y aviso de racha (2.15.0). -->
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="buffsOnLabel">Estados alterados</span>
+              <span class="field-row__hint">Lo que pasó ayer cambia la EXP de tus hábitos hoy: Disciplina (7+ días de racha, +5 %), Concentración (ayer todo cumplido, +5 %), Fatiga (ayer fallaste un castigo, −10 %), Herido (ayer HP a 0, −5 %). Se fijan al empezar el día.</span>
+            </span>
+            <button type="button" class="switch" id="setBuffsOn"
+                    role="switch" aria-checked="true" aria-labelledby="buffsOnLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="streakWarnLabel">Aviso de racha en peligro</span>
+              <span class="field-row__hint">Desde las 20:00, si aún no llegas al listón de la racha ◈, una ventana ámbar te dice cuánto falta. Una vez al día.</span>
+            </span>
+            <button type="button" class="switch" id="setStreakWarn"
+                    role="switch" aria-checked="true" aria-labelledby="streakWarnLabel">
               <span class="switch__thumb"></span>
             </button>
           </div>
@@ -1336,6 +1397,26 @@
               <span class="switch__thumb"></span>
             </button>
           </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="auraLabel">Aura del jugador</span>
+              <span class="field-row__hint">Llamas alrededor de la chapa del nivel: azules desde 7 días de racha ◈, moradas desde 30, doradas desde 100; grises y apagadas si hoy arrastras Fatiga o Herido.</span>
+            </span>
+            <button type="button" class="switch" id="setAura"
+                    role="switch" aria-checked="true" aria-labelledby="auraLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="rivalsLabel">Rivales</span>
+              <span class="field-row__hint">En la ventana de estado, tu EXP de hábitos de 7 días contra la tuya de hace 30 días, 3, 6 y 9 meses. Al superar a uno, ventana del Sistema (una vez por semana).</span>
+            </span>
+            <button type="button" class="switch" id="setRivals"
+                    role="switch" aria-checked="true" aria-labelledby="rivalsLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
           </div>
         </details>
 
@@ -1386,6 +1467,16 @@
             </span>
             <button type="button" class="switch" id="setPunishMajor"
                     role="switch" aria-checked="true" aria-labelledby="punishMajorLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="punishZoneLabel">Zona de penalización</span>
+              <span class="field-row__hint">Tras la ventana del castigo, la pantalla entera se vuelve un desierto rojo con la cuenta atrás. Se puede minimizar; tocar la barra roja la vuelve a abrir.</span>
+            </span>
+            <button type="button" class="switch" id="setPunishZone"
+                    role="switch" aria-checked="true" aria-labelledby="punishZoneLabel">
               <span class="switch__thumb"></span>
             </button>
           </div>
@@ -1444,6 +1535,16 @@
             </span>
             <button type="button" class="switch" id="setShowXp"
                     role="switch" aria-checked="true" aria-labelledby="xpSwLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="showHudLabel">Barra HUD</span>
+              <span class="field-row__hint">Bajo el título de Hoy: nivel, rango, racha, tu mejor atributo, los estados del día y «Hoy: 125 / 340 EXP».</span>
+            </span>
+            <button type="button" class="switch" id="setShowHud"
+                    role="switch" aria-checked="true" aria-labelledby="showHudLabel">
               <span class="switch__thumb"></span>
             </button>
           </div>
@@ -2064,6 +2165,27 @@
     <button type="button" class="btn punish-bar__done" id="btnPunishDone">Cumplida</button>
   </div>
 
+  <!-- Zona de penalización (2.16.0): el desierto rojo con la cuenta atrás. -->
+  <div class="pzone" id="penaltyZone" role="dialog" aria-modal="true" aria-labelledby="pzTitle" hidden>
+    <div class="pzone__sky" aria-hidden="true"></div>
+    <div class="pzone__sun" aria-hidden="true"></div>
+    <div class="pzone__dunes" aria-hidden="true"><span></span><span></span><span></span></div>
+    <div class="pzone__sand" id="pzSand" aria-hidden="true"></div>
+    <div class="pzone__content">
+      <p class="pzone__tag">Sistema</p>
+      <h2 class="pzone__title" id="pzTitle">Zona de penalización</h2>
+      <p class="pzone__time" id="pzTime" aria-live="off">15:00</p>
+      <p class="pzone__task" id="pzTask">—</p>
+      <ul class="pzone__list" id="pzList" hidden></ul>
+      <p class="pzone__more" id="pzMore"></p>
+      <p class="pzone__hint" id="pzHint">—</p>
+      <div class="pzone__actions">
+        <button type="button" class="btn btn--ghost pzone__min" id="btnPzMin">Minimizar</button>
+        <button type="button" class="btn pzone__done" id="btnPzDone">Cumplida</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Temporizador en marcha (2.8.0). Flota sobre la barra de navegación
        mientras corre, en cualquier sección. -->
   <div class="timer-bar" id="timerBar" role="region" aria-label="Temporizador" hidden>
@@ -2114,9 +2236,13 @@
       <div class="status-win__bar" aria-hidden="true"><span class="status-win__fill" id="stFill"></span></div>
       <p class="status-win__xp" id="stXp">—</p>
       <div class="hpmp" id="stHpMp"></div>
+      <!-- Estados alterados del día (2.15.0). -->
+      <div class="buffs" id="stBuffs" aria-label="Estados alterados"></div>
 
       <ul class="status-win__stats" id="stStats"></ul>
       <ul class="status-win__attrs" id="stAttrs" aria-label="Atributos"></ul>
+      <!-- Rivales (2.16.0): tú hace 30 días, 3, 6 y 9 meses. -->
+      <div class="rivals" id="stRivals" aria-label="Rivales"></div>
 
       <div class="status-win__actions">
         <button type="button" class="btn btn--ghost" data-close>Cerrar</button>

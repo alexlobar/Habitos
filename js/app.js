@@ -235,18 +235,21 @@
     // El bonus del día ya no es fijo: depende de cuántos hábitos lleves, así
     // que se mide entero antes y después y se paga solo la diferencia.
     const beforeBonus = St.dayBonus(dateKey);
+    const beforeBuff = St.dayBuffXp(dateKey);      // estados alterados (2.15.0)
 
     mutate();
 
     const afterDone = St.isComplete(habit, S.getLog(habit.id, dateKey));
     const afterPerfect = St.dayStats(dateKey).perfect;
     const afterBonus = St.dayBonus(dateKey);
+    const afterBuff = St.dayBuffXp(dateKey);
 
     // Cada hábito paga lo suyo ese día (2.7.0): desmarcar devuelve lo mismo.
     // Hábito y bono van por separado para que el registro diga qué fue cada cosa.
     const habitDelta = afterDone !== beforeDone ? (afterDone ? 1 : -1) * St.habitXp(habit, dateKey) : 0;
     const bonusDelta = afterBonus - beforeBonus;
-    const delta = habitDelta + bonusDelta;
+    const buffDelta = afterBuff - beforeBuff;
+    const delta = habitDelta + bonusDelta + buffDelta;
     if (habitDelta) {
       grantXp(habitDelta, { k: 'habit', h: habit.id, d: dateKey,
         n: (habitDelta > 0 ? 'Cumplido: ' : 'Desmarcado: ') + habit.name + dayTag(dateKey) });
@@ -255,6 +258,11 @@
       grantXp(bonusDelta, { k: 'bonus', d: dateKey,
         n: (bonusDelta < 0 ? 'Bono retirado' : afterPerfect ? 'Bono de día perfecto' : 'Bono de día bueno') +
            dayTag(dateKey) });
+    }
+    if (buffDelta) {
+      grantXp(buffDelta, { k: 'buff', d: dateKey,
+        n: 'Estados: ' + St.buffsOf(dateKey).map(function (b) { return b.name; }).join(', ') +
+           ' (' + (St.buffPct(dateKey) > 0 ? '+' : '−') + Math.abs(St.buffPct(dateKey)) + ' %)' + dayTag(dateKey) });
     }
 
     const effects = S.getSettings().effects;
@@ -363,9 +371,10 @@
 
     // La EXP se cobra igual, pero con los de evitar ocultos el aviso no
     // dice el nombre: sería justo lo que se quiere esconder.
+    // Ventana del Sistema por hito (2.15.0); sin efectos, el aviso de siempre.
     hoy.forEach(function (x) {
       if (UI.isHiddenHabit(x.h)) return;
-      UI.toast(x.hito.name + ': ' + x.h.name, { type: 'achievement', icon: '💧' });
+      UI.showAvoidMilestone(x.h, x.hito);
     });
   }
 
@@ -382,6 +391,7 @@
     syncGoals();
     syncAttrRanks();
     syncPunish();                         // fallos de hoy en hábitos a evitar (2.11.0)
+    syncRivals();                         // tú contra ti (2.16.0)
 
     St.earnedAchievements(today).forEach(function (id) {
       if (S.unlockAchievement(id)) {
@@ -390,6 +400,29 @@
         UI.toast('Logro desbloqueado: ' + ach.name, { type: 'achievement', icon: ach.icon });
       }
     });
+  }
+
+  /* ── Rivales (2.16.0) ─────────────────────────────────────
+     Superar a uno de tus rivales (tú hace 30 días, 3, 6 o 9 meses) se
+     celebra una vez por semana y rival. Si se superan varios a la vez, una
+     sola ventana con el más lejano. La primera vez que se mira (al
+     actualizar) se apunta sin celebrar: ya ibas por delante. ─────────── */
+  function syncRivals() {
+    if (!S.getSettings().rivals) return;
+    const semana = S.weekKeyOf(today);
+    const visto = S.getGame().rivalWeek;
+    const primeraVez = !Object.keys(visto).length;
+    const nuevos = St.rivals(today).filter(function (r) {
+      return r.ok && r.past > 0 && r.now > r.past && visto[r.days] !== semana;
+    });
+    if (!nuevos.length) return;
+    const marca = {};
+    nuevos.forEach(function (r) { marca[r.days] = semana; });
+    S.setRivalWeek(marca);
+    if (primeraVez) return;
+    const r = nuevos[nuevos.length - 1];
+    S.addLog({ k: 'achievement', xp: 0, n: 'Rival superado: ' + r.name.toLowerCase() + ' (' + r.now + ' contra ' + r.past + ' EXP en 7 días)' });
+    UI.showRivalBeaten(r, nuevos.length);
   }
 
   /* ── Atributos que suben de rango (2.10.5) ────────────────
@@ -441,10 +474,8 @@
         dirty.progress = true;
         dirty.habit = true;
         if (UI.isHiddenHabit(p.habit)) return;
-        UI.toast('Objetivo cumplido: ' + p.habit.name + ', ' +
-                 new Intl.NumberFormat('es-ES').format(g.amount) + ' ' + St.goalUnit(p.habit, g.amount) + '.',
-                 { type: 'achievement', icon: '🏁', duration: 6000 });
-        if (S.getSettings().effects) { UI.celebrate(); UI.buzz([40, 60, 40]); }
+        // Ventana del Sistema (2.15.0); sin efectos, el aviso de siempre.
+        UI.showGoalDone(p.habit, g, St.goalUnit(p.habit, g.amount));
       } else if (p.status !== 'done' && g.doneAt) {
         S.setGoalDone(g.id, null);
         dirty.progress = true;
@@ -936,6 +967,7 @@
       const coste = x.m.major ? majorXp(S.getSettings()) : S.getSettings().punishXp;
       const n = Math.min(coste, S.getGame().points);
       S.setPunishStatus(x.dateKey, x.m.id, 'failed', n);
+      expiredNow[x.dateKey] = true;       // su estatua ya sale ahora (2.15.0)
       if (n) grantXp(-n, { k: 'penalty', d: x.dateKey, n: 'Castigo no cumplido: ' + UI.punishLabel(x.m) });
       else S.addLog({ k: 'penalty', xp: 0, d: x.dateKey, n: 'Castigo no cumplido: ' + UI.punishLabel(x.m) });
       UI.showPunishResult(x.m, false, n);
@@ -1032,6 +1064,52 @@
     }
   }
 
+  /* ── Estados alterados (2.15.0) ───────────────────────────
+     Se fijan una vez al día, al abrir la app o al pasar la medianoche, con lo
+     que pasó ayer. Con el interruptor apagado se fija el día sin estados. Un
+     día que no se abrió la app no tiene estados. ───────────────────────── */
+  function lockBuffs() {
+    if (S.getDayBuff(today)) return;
+    const b = S.getSettings().buffsOn ? St.computeBuffs(today) : { ids: [], pct: 0 };
+    S.setDayBuff(today, b.ids, b.pct);
+    if (b.ids.length) {
+      S.addLog({ k: 'buff', xp: 0, d: today, n: 'Estados de hoy: ' + St.buffsOf(today).map(function (x) {
+        return x.name + ' (' + (x.pct > 0 ? '+' : '−') + Math.abs(x.pct) + ' %)';
+      }).join(', ') });
+    }
+  }
+
+  /* ── Racha en peligro (2.15.0) ────────────────────────────
+     Desde las 20:00, si la racha ◈ sigue viva pero hoy aún no llegas al
+     listón, una ventana ámbar lo avisa. Una vez al día (se apunta en tus
+     datos, así no se repite en otra ventana), al abrir, al volver a la app o
+     con ella abierta (se mira cada minuto). ─────────────────────────────── */
+  const WARN_HOUR = 20;
+  function checkStreakWarn() {
+    const s = S.getSettings();
+    if (!s.streakWarn || document.hidden || new Date().getHours() < WARN_HOUR) return;
+    if (S.getGame().warnSeen === today) return;
+    const dias = St.dayStreak(today);
+    if (!dias || St.streakValue(today) !== 'miss') return;
+    const faltan = St.streakGoalFor(today) - St.dayStats(today).done;
+    if (faltan <= 0) return;
+    S.setWarnSeen(today);
+    UI.showStreakWarn(dias, faltan);
+  }
+
+  /* La estatua al arrancar (2.15.0): el primer arranque del día, si ayer
+     caducó un castigo, la estatua y lo que costó. Si caducó justo ahora, al
+     abrir, ya la enseñó paintPunish(): no se repite. */
+  const expiredNow = {};
+  function maybeYesterdayStatue() {
+    const ayer = U.addDaysKey(today, -1);
+    if (expiredNow[ayer]) return;
+    const dia = S.getPunishDay(ayer);
+    const fallados = dia ? dia.list.filter(function (m) { return m.status === 'failed'; }) : [];
+    if (!fallados.length) return;
+    UI.showPunishYesterday(fallados);
+  }
+
   /* ── Misiones diarias (2.9.4) ─────────────────────────────
      La primera vez que se abre la app cada día, la ventana del Sistema con
      lo que queda por hacer hoy. Una vez por día y dispositivo (se apunta
@@ -1047,6 +1125,7 @@
     try { localStorage.setItem(DAILY_KEY, today); } catch (e) { /* da igual */ }
     // Primero cómo fue ayer (2.10.4) y después lo de hoy: las ventanas del
     // Sistema se ponen en cola y salen una detrás de otra.
+    maybeYesterdayStatue();               // la estatua si ayer caducó un castigo (2.15.0)
     UI.showDayResult(U.addDaysKey(today, -1), today);
     UI.showDailyMissions(today);
   }
@@ -1965,6 +2044,8 @@
     viewPeriod = U.startOfMonth(U.fromKey(key));
     S.ensureLogStart();          // el 1 de enero de 2027 empieza el registro
     ensurePunishDay();           // día nuevo de castigos (2.11.0)
+    paintPunish();               // lo de ayer que haya caducado, antes de fijar los estados
+    lockBuffs();                 // estados alterados del día nuevo (2.15.0)
     dirty.all = true;
     dirty.economy = true;        // ayer acaba de cerrarse, y quizá una semana
     scheduleFlush();
@@ -2768,6 +2849,37 @@
     toggle(els.setShrinkHeader, 'shrinkHeader');
     toggle(els.setMiniGrid, 'miniGrid');
     toggle(els.setShowTasks, 'showTasks');
+    // 2.15.0: aviso de racha, HUD, estados y tema de acento por pestañas.
+    toggle(els.setStreakWarn, 'streakWarn');
+    toggle(els.setShowHud, 'showHud');
+    toggle(els.setBuffsOn, 'buffsOn');
+    // 2.16.0: zona de penalización, aura y rivales.
+    toggle(els.setPunishZone, 'punishZone');
+    toggle(els.setAura, 'aura');
+    toggle(els.setRivals, 'rivals');
+    els.btnPzDone.addEventListener('click', completePunish);
+    els.btnPzMin.addEventListener('click', function () { UI.closePenaltyZone(); });
+    els.penaltyZone.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); UI.closePenaltyZone(); }
+    });
+    // Tocar la barra roja (fuera de «Cumplida») vuelve a abrir la zona.
+    els.punishBar.addEventListener('click', function (e) {
+      if (!e.target.closest('#btnPunishDone')) UI.openPenaltyZone();
+    });
+    els.setAccentTheme.addEventListener('change', function () {
+      S.setSettings({ accentTheme: els.setAccentTheme.value });
+      UI.syncAccent(true);
+    });
+    els.themeTabs.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-theme-tab]');
+      if (!b) return;
+      const tab = b.dataset.themeTab;
+      const lista = S.getSettings().themeTabs.slice();
+      const i = lista.indexOf(tab);
+      if (i >= 0) lista.splice(i, 1); else lista.push(tab);
+      S.setSettings({ themeTabs: lista });
+      UI.syncAccent(true);
+    });
     els.taskForm.addEventListener('submit', function (e) {
       e.preventDefault();
       if (S.addTask(els.taskInput.value)) els.taskInput.value = '';
@@ -3081,7 +3193,11 @@
     ensurePunishDay();                    // antes de contar fallos (2.11.0)
     syncProgressState();
     syncEconomy();
+    lockBuffs();                          // tras caducar castigos: Fatiga los mira (2.15.0)
     scheduleMidnight();
+    // Racha en peligro (2.15.0): cada minuto con la app abierta y al volver a ella.
+    setInterval(checkStreakWarn, 60000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) checkStreakWarn(); });
     listenInstall();                     // antes del manifest: si no, el aviso puede perderse
     linkManifest();
     registerServiceWorker();
@@ -3127,6 +3243,7 @@
         // de ayer y las misiones de hoy: las ventanas esperan su turno.
         UI.showUpdateNotes();
         maybeDailyMissions();
+        checkStreakWarn();                // a la cola, tras las misiones del día
       }, 300);
     });
 

@@ -126,6 +126,12 @@ HT.ui = (function () {
       'taskCard', 'taskForm', 'taskInput', 'taskList', 'taskFoot', 'taskCount',
       'setShrinkHeader', 'setMiniGrid', 'setShowTasks', 'miniLevel',
       'hTimeCard', 'hTimeText', 'hTimeBars',
+      // 2.15.0: HUD, estados, aviso de racha y tema de acento por pestañas.
+      'hud', 'hudLine', 'hudBuffs', 'hudXp', 'hudXpFill', 'stBuffs',
+      'setStreakWarn', 'setShowHud', 'setBuffsOn', 'setAccentTheme', 'themeTabs',
+      // 2.16.0: zona de penalización, aura, rivales y enemigos derrotados.
+      'penaltyZone', 'pzTitle', 'pzTime', 'pzTask', 'pzList', 'pzHint', 'pzMore', 'pzSand', 'btnPzMin', 'btnPzDone',
+      'levelAura', 'stRivals', 'hEnemies', 'setPunishZone', 'setAura', 'setRivals',
       'setSndWake', 'setSndWindows', 'setSndStatus', 'setSndLevel', 'setSndHabit', 'setSndPunish', 'punishTag', 'punishTask', 'punishTime', 'btnPunishDone',
       'setPunishOn', 'punishHint', 'setPunishFrom', 'setPunishMins', 'setPunishXp', 'setPunishList', 'dayLock', 'dayLockIcon', 'dayLockTitle', 'dayLockHint', 'btnDayLock',
       'sysLogCard', 'sysLogCount', 'sysLogTotals', 'sysLogSources', 'sysLogList', 'sysLogEmpty', 'btnSysLogMore',
@@ -294,6 +300,10 @@ HT.ui = (function () {
     // mientras la vista no se veía, se habría quedado del alto mínimo. Aquí
     // ya está visible y se puede medir de verdad.
     U.$$('.note-grow', view).forEach(growField);
+
+    // Tema de acento por pestañas (2.15.0): cada pestaña con el suyo. Antes
+    // del primer pintado del acento (al arrancar) aún no hay datos que leer.
+    if (accentApplied !== null) syncAccent(false);
   }
 
   /* ── Cabecera ─────────────────────────────────────────────── */
@@ -483,6 +493,8 @@ HT.ui = (function () {
     paintRing(info);
     syncAppBadge(todayKey);               // lo que falta hoy, en el icono (2.12.0)
     paintHpMp(els.hpmpHead, day);         // HP y MP del día que miras (2.13.0)
+    renderHud(dateKey, todayKey, info);   // barra HUD y EXP del día (2.15.0)
+    paintAura(todayKey);                  // aura de la chapa (2.16.0)
     // Con el color del rango, al ascender cambia el de toda la app (2.10.4).
     if (S.getSettings().rankAccent) syncAccent(false);
     els.levelBadge.setAttribute(
@@ -948,12 +960,18 @@ HT.ui = (function () {
     box.onclick = fin;
   }
 
+  let winActual = null;                   // la ventana abierta, por si pide algo al cerrarse
+
   function hideLevelUp() {
     clearTyping();
     clearTimeout(levelUpTimer);
     levelUpTimer = null;
     els.levelUp.hidden = true;
     els.levelUp.classList.remove('is-open');
+    // Lo que la ventana pida al cerrarse (2.16.0: la zona de penalización).
+    const alCerrar = winActual && winActual.onClose;
+    winActual = null;
+    if (alCerrar) setTimeout(alCerrar, 200);
     if (sysQueue.length) setTimeout(function () { openSysWindow(sysQueue.shift()); }, 280);
   }
 
@@ -984,12 +1002,16 @@ HT.ui = (function () {
       return;
     }
 
+    winActual = w;
     els.levelUp.dataset.kind = w.kind;
     // La estatua, solo cuando la ventana la pide (misión de castigo, 2.11.0).
     els.levelUpImg.hidden = !w.img;
     // La nota del resultado del día tiñe la cifra grande (2.10.4).
     if (w.grade) els.levelUp.dataset.grade = w.grade; else delete els.levelUp.dataset.grade;
     els.levelUpTitle.textContent = w.title;
+    // La etiqueta pequeña de arriba: «Sistema», o lo que pida la ventana (2.15.0).
+    const etiqueta = $('.levelup__tag', els.levelUp);
+    if (etiqueta) etiqueta.textContent = w.tag || 'Sistema';
     els.levelUpLevel.textContent = w.big;
     els.levelUpRank.textContent = w.chip || '';
     els.levelUpRank.hidden = !w.chip;
@@ -1239,9 +1261,15 @@ HT.ui = (function () {
       .slice(0, MAX)
       .map(function (h) { return { icon: h.icon, text: h.name, xp: '+' + St.habitXp(h, todayKey) }; });
     if (faltan.length > MAX) lista.push({ icon: '…', text: 'y ' + (faltan.length - MAX) + ' más', xp: '' });
+    // Los estados del día, arriba de la lista (2.15.0).
+    St.buffsOf(todayKey).slice().reverse().forEach(function (b) {
+      lista.unshift({ icon: b.icon, text: b.name, xp: pctTxt(b.pct) });
+    });
 
     openSysWindow({
       kind: 'daily',
+      // Saludo según la hora (2.15.0), en la etiqueta de arriba.
+      tag: 'Sistema · ' + greeting(),
       title: 'Misiones diarias',
       big: '+' + fmtNum.format(pend.xp) + ' EXP',
       chip: faltan.length === 1 ? '1 misión disponible' : faltan.length + ' misiones disponibles',
@@ -1251,6 +1279,87 @@ HT.ui = (function () {
       confetti: false
     });
     return true;
+  }
+
+  /** «Buenos días, jugador» de 6 a 14, «Buenas tardes» hasta las 21, si no «Buenas noches». */
+  function greeting() {
+    const h = new Date().getHours();
+    return (h >= 6 && h < 14 ? 'Buenos días' : h >= 14 && h < 21 ? 'Buenas tardes' : 'Buenas noches') + ', jugador';
+  }
+
+  /* Racha en peligro (2.15.0): ventana ámbar. */
+  function showStreakWarn(dias, faltan) {
+    const quedan = 'Faltan ' + faltan + (faltan === 1 ? ' misión' : ' misiones') + ' para mantenerla.';
+    if (!motionOk()) {
+      toast('Tu racha de ' + dias + (dias === 1 ? ' día' : ' días') + ' se romperá a las 00:00. ' + quedan,
+            { icon: '⚠️', duration: 8000 });
+      return;
+    }
+    openSysWindow({
+      kind: 'warn',
+      title: 'Advertencia',
+      big: dias + (dias === 1 ? ' día de racha' : ' días de racha'),
+      chip: 'Se romperá a las 00:00',
+      hint: quedan,
+      duration: 6000,
+      confetti: false
+    });
+  }
+
+  /* Objetivo cumplido (2.15.0): ventana del Sistema en vez del aviso pequeño. */
+  function showGoalDone(habit, g, unidad) {
+    const cifra = fmtNum.format(g.amount) + ' ' + unidad;
+    if (!motionOk()) {
+      toast('Objetivo cumplido: ' + habit.name + ', ' + cifra + '.', { type: 'achievement', icon: '🏁', duration: 6000 });
+      return;
+    }
+    openSysWindow({
+      kind: 'goal',
+      title: 'Objetivo cumplido',
+      big: cifra,
+      chip: habit.icon + ' ' + habit.name,
+      hint: 'Meta alcanzada' + (U.isValidKey(g.to) ? ' antes del ' + U.formatShort(U.fromKey(g.to)) : '') +
+            '. Queda en tu registro.',
+      duration: 4600
+    });
+  }
+
+  /* Hito de un hábito a evitar (2.15.0): ventana del Sistema. */
+  function showAvoidMilestone(habit, hito) {
+    if (!motionOk()) {
+      toast(hito.name + ': ' + habit.name, { type: 'achievement', icon: '💧' });
+      return;
+    }
+    openSysWindow({
+      kind: 'milestone',
+      title: 'Hito alcanzado',
+      big: '+' + fmtNum.format(hito.xp) + ' EXP',
+      chip: habit.icon + ' ' + habit.name + ' · ' + hito.days + ' días sin caer',
+      hint: hito.name + '. El Sistema reconoce tu resistencia.',
+      duration: 4200
+    });
+  }
+
+  /* La estatua al arrancar (2.15.0): ayer caducó un castigo. */
+  function showPunishYesterday(fallados) {
+    const xp = fallados.reduce(function (s, m) { return s + (m.xp || 0); }, 0);
+    const fatiga = St.buffsOf(U.todayKey()).some(function (b) { return b.id === 'fatiga'; });
+    if (!motionOk()) {
+      toast('Ayer no cumpliste ' + (fallados.length === 1 ? 'un castigo' : fallados.length + ' castigos') +
+            (xp ? ': −' + xp + ' EXP.' : '.'), { icon: '🗿', duration: 7000 });
+      return;
+    }
+    openSysWindow({
+      kind: 'punish',
+      statue: true,
+      img: true,
+      title: 'El Sistema no olvida',
+      big: xp ? '−' + fmtNum.format(xp) + ' EXP' : 'Castigo fallido',
+      chip: fallados.length === 1 ? 'Ayer: ' + punishLabel(fallados[0]) : 'Ayer: ' + fallados.length + ' castigos sin cumplir',
+      hint: fatiga ? 'Hoy arrastras Fatiga: −10 % de EXP en tus hábitos.' : 'Hoy es otro día. No vuelvas a fallar.',
+      duration: 5000,
+      confetti: false
+    });
   }
 
   /** Penalización por días en blanco (2.9.4), en una ventana roja. */
@@ -1389,6 +1498,79 @@ HT.ui = (function () {
       : '+' + S.TASK_XP + ' EXP cada una, hasta ' + S.TASK_DAY_CAP + ' al día. Lo que no hagas pasa a mañana.';
   }
 
+  /* ── Barra HUD y EXP del día (2.15.0) ─────────────────────
+     En Hoy, bajo el título: «NV 3 · RANGO E · ◈ 12 · STR B» (el atributo
+     más alto), los estados del día como chapitas y «Hoy: 125 / 340 EXP»
+     con su barra: lo ganado hoy (hábitos, bonos, estados y tareas) contra
+     lo que darías cumpliéndolo todo. Solo mirando hoy. ─────────────────── */
+  function renderHud(dateKey, todayKey, info) {
+    const ver = S.getSettings().showHud && dateKey === todayKey;
+    els.hud.hidden = !ver;
+    if (!ver) return;
+
+    const attrs = St.attributes(todayKey);
+    const top = attrs.reduce(function (a, b) { return b.value > a.value ? b : a; }, attrs[0]);
+    const partes = [
+      ['NV', String(info.level)],
+      ['RANGO', info.rank.letter],
+      ['◈', String(St.dayStreak(todayKey))]
+    ];
+    if (top) partes.push([top.code, St.attrGrade(top.value)]);
+    els.hudLine.textContent = '';
+    partes.forEach(function (p, i) {
+      if (i) els.hudLine.appendChild(el('span', { class: 'hud__sep', 'aria-hidden': 'true', text: '·' }));
+      const seg = el('span', { class: 'hud__seg' });
+      seg.appendChild(el('span', { class: 'hud__key', text: p[0] }));
+      seg.appendChild(el('span', { class: 'hud__val', text: p[1] }));
+      els.hudLine.appendChild(seg);
+    });
+    els.hud.dataset.rank = info.rank.id;
+
+    els.hudBuffs.textContent = '';
+    St.buffsOf(todayKey).forEach(function (b) {
+      els.hudBuffs.appendChild(el('span', {
+        class: 'hud__buff', 'data-good': b.good ? 'true' : 'false',
+        title: b.name + ' (' + pctTxt(b.pct) + ' EXP hoy): ' + b.why, text: b.icon + ' ' + pctTxt(b.pct)
+      }));
+    });
+    els.hudBuffs.hidden = !els.hudBuffs.firstChild;
+
+    const tareas = S.getTasks().filter(function (k) { return k.done === todayKey; })
+      .reduce(function (s, k) { return s + k.xp; }, 0);
+    const ganado = Math.max(0, St.earnedOn(todayKey) + St.dayBonus(todayKey) + St.dayBuffXp(todayKey) + tareas);
+    const posible = Math.max(ganado, ganado + St.pendingToday(todayKey).xp);
+    els.hudXp.textContent = 'Hoy: ' + fmtNum.format(ganado) + ' / ' + fmtNum.format(posible) + ' EXP';
+    els.hudXpFill.style.setProperty('--pct', posible ? Math.round(ganado / posible * 100) : 0);
+  }
+
+  /** «+5 %» / «−10 %». */
+  function pctTxt(p) {
+    return (p > 0 ? '+' : '−') + Math.abs(p) + ' %';
+  }
+
+  /* Estados alterados (2.15.0) en una lista: icono, nombre, efecto y por qué.
+     `vacio` dice que no hay ninguno en vez de esconder la lista. */
+  function renderBuffs(box, dateKey, vacio) {
+    box.textContent = '';
+    const lista = St.buffsOf(dateKey);
+    if (!S.getSettings().buffsOn && !lista.length) { box.hidden = true; return; }
+    box.hidden = !lista.length && !vacio;
+    if (!lista.length) {
+      box.appendChild(el('p', { class: 'buffs__none', text: 'Sin estados alterados hoy.' }));
+      return;
+    }
+    lista.forEach(function (b) {
+      const li = el('div', { class: 'buff', 'data-good': b.good ? 'true' : 'false' });
+      li.appendChild(el('span', { class: 'buff__icon', 'aria-hidden': 'true', text: b.icon }));
+      const txt = el('span', { class: 'buff__txt' });
+      txt.appendChild(el('span', { class: 'buff__name', text: b.name }));
+      txt.appendChild(el('span', { class: 'buff__why', text: b.why + ' Hasta las 00:00.' }));
+      li.appendChild(txt);
+      li.appendChild(el('span', { class: 'buff__pct', text: pctTxt(b.pct) + ' EXP' }));
+      box.appendChild(li);
+    });
+  }
+
   /* ── HP y MP del día (2.13.0) ─────────────────────────────
      HP: hábitos a evitar de hoy en los que no has caído (empieza lleno y
      baja con cada uno). MP: hábitos cumplidos (empieza vacío y se llena).
@@ -1458,6 +1640,7 @@ HT.ui = (function () {
       fmtNum.format(info.remaining) + ' para el nivel ' + (info.level + 1), 250);
     countText(els.stLevel, String(info.level), 250);
     paintHpMp(els.stHpMp, day, true);                       // HP y MP (2.13.0)
+    renderBuffs(els.stBuffs, todayKey, true);               // estados alterados (2.15.0)
     manaDust($('.status-win__panel', els.statusWin), 16);   // polvo de maná (2.12.0)
 
     const stats = [
@@ -1466,9 +1649,15 @@ HT.ui = (function () {
       ['▣', 'Hoy', day.done + '/' + day.total + (nota && day.done ? ' · ' + nota.letter : '')],
       ['★', 'Logros', S.getGame().achievements.length + '/' + St.ACHIEVEMENTS.length]
     ];
+    // Enemigos derrotados (2.16.0): días limpios en hábitos a evitar. Con
+    // esos hábitos ocultos (Privacidad), no sale.
+    if (!S.getSettings().hideAvoid && S.getHabits(true).some(St.isAvoid)) {
+      stats.push(['⚔', 'Enemigos derrotados', fmtNum.format(St.enemiesDefeated(todayKey))]);
+    }
     els.stStats.textContent = '';
-    stats.forEach(function (s) {
-      const li = el('li', { class: 'status-win__stat' });
+    stats.forEach(function (s, i) {
+      // El quinto ocupa la fila entera.
+      const li = el('li', { class: 'status-win__stat' + (i === 4 ? ' status-win__stat--wide' : '') });
       li.appendChild(el('span', { class: 'status-win__stat-icon', 'aria-hidden': 'true', text: s[0] }));
       li.appendChild(el('span', { class: 'status-win__stat-label', text: s[1] }));
       li.appendChild(el('span', { class: 'status-win__stat-value', text: s[2] }));
@@ -1479,6 +1668,7 @@ HT.ui = (function () {
     St.attributes(todayKey).forEach(function (a) {
       els.stAttrs.appendChild(attrRow(a, 'status-win__attr'));
     });
+    renderRivals(todayKey);                                 // rivales (2.16.0)
 
     playFile('sistema', 'sndStatus');     // la ventana de estado también suena (2.11.0)
     lastFocused = document.activeElement;
@@ -1964,6 +2154,17 @@ HT.ui = (function () {
 
   // Lo nuevo de cada versión, para la ventana. Solo hace falta la actual.
   const CHANGELOG = {
+    '2.16.0': [
+      ['☠', 'Zona de penalización: el desierto rojo con la cuenta atrás tras cada castigo'],
+      ['🔥', 'Aura del jugador en la chapa del nivel, según tu racha y tus estados'],
+      ['⚔', 'Rivales (tú hace 30 días, 3, 6 y 9 meses) y enemigos derrotados']
+    ],
+    '2.15.0': [
+      ['⚔', 'Estados alterados: lo que hiciste ayer sube o baja la EXP de hoy'],
+      ['▤', 'Barra HUD en Hoy con tu EXP del día'],
+      ['⚠', 'Aviso de racha en peligro, saludo del Sistema y la estatua si ayer fallaste'],
+      ['🎨', 'Temas de color, eligiendo en qué pestañas se aplican']
+    ],
     '2.14.0': [
       ['✓', 'Tareas sueltas en Hoy: cosas de una vez, +10 EXP cada una (hasta 5 al día)'],
       ['🕖', 'La ficha de cada hábito dice a qué hora sueles cumplirlo'],
@@ -2069,6 +2270,7 @@ HT.ui = (function () {
     if (!motionOk()) {
       toast('Misión de castigo: ' + punishLabel(m) + ' en ' + mins + ' min, o −' + xp + ' EXP.',
             { type: 'error', icon: '⚠️', duration: 9000 });
+      openPenaltyZone();
       return;
     }
     openSysWindow({
@@ -2080,7 +2282,8 @@ HT.ui = (function () {
       chip: 'Tiempo: ' + mins + ':00' + (k > 1 ? ' · castigo ×' + k : ''),
       hint: 'Si no lo cumples a tiempo: −' + xp + ' EXP. Al terminar, pulsa «Cumplida» en la barra roja.',
       duration: 7000,
-      confetti: false
+      confetti: false,
+      onClose: openPenaltyZone            // y luego, la zona de penalización (2.16.0)
     });
   }
 
@@ -2093,6 +2296,7 @@ HT.ui = (function () {
     if (!motionOk()) {
       toast('HP agotado. Castigo mayor: ' + items.join(', ') + ' en ' + mins + ' min, o −' + xp + ' EXP.',
             { type: 'error', icon: '☠', duration: 12000 });
+      openPenaltyZone();
       return;
     }
     openSysWindow({
@@ -2105,7 +2309,8 @@ HT.ui = (function () {
       list: items.map(function (t) { return { icon: '✦', text: t }; }),
       hint: 'Has caído en todos tus hábitos a evitar. Cúmplelo entero antes de que acabe el tiempo y pulsa «Cumplida».',
       duration: 9000,
-      confetti: false
+      confetti: false,
+      onClose: openPenaltyZone
     });
   }
 
@@ -2211,6 +2416,7 @@ HT.ui = (function () {
     const hay = activas.length > 0;
     els.punishBar.hidden = !hay;
     document.body.classList.toggle('has-punish', hay);
+    renderPenaltyZone(activas, now);      // la zona, si está abierta (2.16.0)
     if (!hay) return;
     const m = activas[0].m;
     const queda = m.deadline - now;
@@ -2220,6 +2426,128 @@ HT.ui = (function () {
     els.punishTask.textContent = punishLabel(m);
     els.punishTime.textContent = clockMs(queda);
     els.punishBar.dataset.urgent = queda < 120000 ? 'true' : 'false';
+  }
+
+  /* ── Zona de penalización (2.16.0) ────────────────────────
+     Tras la ventana de un castigo (normal o mayor), la pantalla entera se
+     vuelve un desierto rojo con la cuenta atrás en grande, hasta cumplirlo o
+     quedarse sin tiempo. Se puede minimizar: queda la barra roja, y tocarla
+     (fuera de «Cumplida») la vuelve a abrir. Se cierra sola sin castigos. */
+  let pzOpen = false;
+
+  function openPenaltyZone() {
+    if (!S.getSettings().punishZone) return;
+    const activas = S.getActivePunish();
+    if (!activas.length) return;
+    if (!els.pzSand.firstChild) {
+      for (let i = 0; i < 26; i++) {
+        const g = el('span');
+        g.style.setProperty('--y', (40 + Math.random() * 58).toFixed(1) + '%');
+        g.style.setProperty('--d', (2.5 + Math.random() * 4).toFixed(1) + 's');
+        g.style.setProperty('--delay', (-Math.random() * 6).toFixed(1) + 's');
+        g.style.setProperty('--s', (1 + Math.random() * 2.2).toFixed(1) + 'px');
+        els.pzSand.appendChild(g);
+      }
+    }
+    pzOpen = true;
+    els.penaltyZone.hidden = false;
+    void els.penaltyZone.offsetWidth;
+    els.penaltyZone.classList.add('is-open');
+    document.body.classList.add('has-zone');
+    renderPenaltyZone(activas, Date.now());
+    try { els.btnPzDone.focus({ preventScroll: true }); } catch (e) { /* nada */ }
+  }
+
+  function closePenaltyZone() {
+    if (!pzOpen) return;
+    pzOpen = false;
+    els.penaltyZone.classList.remove('is-open');
+    document.body.classList.remove('has-zone');
+    setTimeout(function () { if (!pzOpen) els.penaltyZone.hidden = true; }, 300);
+  }
+
+  function renderPenaltyZone(activas, now) {
+    if (!pzOpen) return;
+    if (!activas.length) { closePenaltyZone(); return; }
+    const m = activas[0].m;
+    const queda = m.deadline - now;
+    const xp = m.major ? S.getSettings().punishXp * 2 : S.getSettings().punishXp;
+    els.penaltyZone.classList.toggle('is-major', !!m.major);
+    els.penaltyZone.dataset.urgent = queda < 120000 ? 'true' : 'false';
+    els.pzTitle.textContent = m.major ? 'Zona de penalización · Castigo mayor' : 'Zona de penalización';
+    els.pzTime.textContent = clockMs(queda);
+    const partes = m.major ? m.task.split(' + ') : [];
+    els.pzTask.hidden = !!m.major;
+    els.pzTask.textContent = m.major ? '' : punishLabel(m).toUpperCase();
+    if (els.pzList.childElementCount !== partes.length) {
+      els.pzList.textContent = '';
+      partes.forEach(function (t) { els.pzList.appendChild(el('li', { text: t })); });
+    }
+    els.pzList.hidden = !partes.length;
+    els.pzMore.textContent = activas.length > 1 ? 'Y ' + (activas.length - 1) + (activas.length === 2 ? ' castigo más' : ' castigos más') + ' después.' : '';
+    els.pzHint.textContent = 'Cúmplelo antes de que el tiempo llegue a cero y pulsa «Cumplida». Si no: −' + xp + ' EXP.';
+  }
+
+  /* ── Aura del jugador (2.16.0) ────────────────────────────
+     La chapa del nivel desprende llamas según tu estado: azul desde 7 días
+     de racha ◈, morada desde 30, dorada desde 100; gris y apagada si hoy
+     arrastras Fatiga o Herido. Sin racha ni estados malos, nada. */
+  function auraOf(todayKey) {
+    if (!S.getSettings().aura) return '';
+    if (St.buffsOf(todayKey).some(function (b) { return !b.good; })) return 'weak';
+    const r = St.dayStreak(todayKey);
+    return r >= 100 ? 'gold' : r >= 30 ? 'monarch' : r >= 7 ? 'blue' : '';
+  }
+
+  function paintAura(todayKey) {
+    const a = auraOf(todayKey);
+    els.levelBadge.dataset.aura = a;
+    if (!a || els.levelAura.firstChild) return;
+    for (let i = 0; i < 9; i++) {
+      const f = el('span');
+      f.style.setProperty('--x', (4 + i * 11.5 + Math.random() * 4).toFixed(1) + '%');
+      f.style.setProperty('--h', Math.round(14 + Math.random() * 14) + 'px');
+      f.style.setProperty('--d', (1.1 + Math.random() * 0.9).toFixed(2) + 's');
+      f.style.setProperty('--delay', (-Math.random() * 2).toFixed(2) + 's');
+      els.levelAura.appendChild(f);
+    }
+  }
+
+  /* ── Rivales (2.16.0) ─────────────────────────────────────
+     En la ventana de estado: tu EXP de hábitos en 7 días contra la tuya de
+     hace 30 días, 3, 6 y 9 meses. Verde si vas por delante. */
+  function renderRivals(todayKey) {
+    const box = els.stRivals;
+    box.textContent = '';
+    box.hidden = !S.getSettings().rivals;
+    if (box.hidden) return;
+    box.appendChild(el('p', { class: 'rivals__title', text: 'Rivales · EXP de hábitos en 7 días' }));
+    St.rivals(todayKey).forEach(function (r) {
+      const row = el('div', { class: 'rival', 'data-state': !r.ok ? 'none' : r.now > r.past ? 'win' : r.now === r.past ? 'tie' : 'lose' });
+      row.appendChild(el('span', { class: 'rival__name', text: r.name }));
+      row.appendChild(el('span', { class: 'rival__val', text: r.ok
+        ? fmtNum.format(r.past) + ' → ' + fmtNum.format(r.now) + (r.now > r.past ? ' ▲' : r.now < r.past ? ' ▼' : ' =')
+        : 'aún sin datos' }));
+      box.appendChild(row);
+    });
+  }
+
+  /** Rival superado (2.16.0). */
+  function showRivalBeaten(r, otros) {
+    const txt = fmtNum.format(r.now) + ' vs ' + fmtNum.format(r.past) + ' EXP · 7 días';
+    if (!motionOk()) {
+      toast('Rival superado: ' + r.name.toLowerCase() + ' (' + txt + ').', { type: 'achievement', icon: '⚔' });
+      return;
+    }
+    openSysWindow({
+      kind: 'rival',
+      title: 'Rival superado',
+      big: r.name,
+      chip: txt,
+      hint: otros > 1 ? 'Y ' + (otros - 1) + (otros === 2 ? ' rival más' : ' rivales más') + ' esta semana. Sigues subiendo.'
+                      : 'El único rival que importa eres tú. Sigues subiendo.',
+      duration: 4200
+    });
   }
 
   /* ── Penalización por racha (2.10.6) ──────────────────────── */
@@ -5560,6 +5888,7 @@ HT.ui = (function () {
     els.hTotal.removeAttribute('title');
 
     if (!St.isAvoid(habit)) {
+      els.hEnemies.hidden = true;
       els.hStreakLabel.textContent = 'Racha actual';
       els.hBestLabel.textContent = 'Récord';
       els.hRateLabel.textContent = 'Últimos 30 días';
@@ -5570,6 +5899,11 @@ HT.ui = (function () {
     }
 
     const capped = St.isCapped(habit);
+    // Enemigos derrotados (2.16.0).
+    const caidos = St.enemiesOf(habit, todayKey);
+    els.hEnemies.hidden = false;
+    els.hEnemies.textContent = '⚔ ' + fmtNum.format(caidos) + (caidos === 1 ? ' enemigo derrotado' : ' enemigos derrotados') +
+      ' · cada día ' + (capped ? 'sin pasarte' : 'sin caer') + ' es uno';
     els.hStreakLabel.textContent = capped ? 'Días sin pasarte' : 'Días sin caer';
     els.hBestLabel.textContent = capped ? 'Récord sin pasarte' : 'Récord sin caer';
     els.hRateLabel.textContent = capped ? 'Días dentro (30 días)' : 'Días limpios (30 días)';
@@ -5862,6 +6196,17 @@ HT.ui = (function () {
     els.setShrinkHeader.setAttribute('aria-checked', s.shrinkHeader ? 'true' : 'false');
     els.setMiniGrid.setAttribute('aria-checked', s.miniGrid ? 'true' : 'false');
     els.setShowTasks.setAttribute('aria-checked', s.showTasks ? 'true' : 'false');
+    els.setStreakWarn.setAttribute('aria-checked', s.streakWarn ? 'true' : 'false');
+    els.setShowHud.setAttribute('aria-checked', s.showHud ? 'true' : 'false');
+    els.setBuffsOn.setAttribute('aria-checked', s.buffsOn ? 'true' : 'false');
+    els.setPunishZone.setAttribute('aria-checked', s.punishZone ? 'true' : 'false');
+    els.setAura.setAttribute('aria-checked', s.aura ? 'true' : 'false');
+    els.setRivals.setAttribute('aria-checked', s.rivals ? 'true' : 'false');
+    els.setAccentTheme.value = s.accentTheme;
+    U.$$('[data-theme-tab]', els.themeTabs).forEach(function (b) {
+      b.setAttribute('aria-pressed', s.themeTabs.indexOf(b.dataset.themeTab) >= 0 ? 'true' : 'false');
+    });
+    els.themeTabs.classList.toggle('is-off', s.accentTheme === 'none');
     els.setHideWeight.setAttribute('aria-checked', s.hideWeight ? 'true' : 'false');
     els.setHideAvoid.setAttribute('aria-checked', s.hideAvoid ? 'true' : 'false');
     els.setHideNotes.setAttribute('aria-checked', s.hideNotes ? 'true' : 'false');
@@ -5927,7 +6272,7 @@ HT.ui = (function () {
   const BACKUP_NAMES = { 7: 'aviso semanal', 14: 'aviso cada 2 semanas', 30: 'aviso mensual', 0: 'sin aviso' };
   const DETAIL_NAMES = [['hpMp', 'HP y MP'], ['habitRank', 'rango de hábitos'], ['xpFly', 'EXP que vuela'],
                         ['countUp', 'cifras que cuentan'], ['manaDust', 'llamas de maná'], ['appBadge', 'aviso en el icono'],
-                        ['newHabitWin', 'ventana al crear']];
+                        ['newHabitWin', 'ventana al crear'], ['aura', 'aura'], ['rivals', 'rivales']];
   // Sonidos uno por uno (2.13.0): ajuste, interruptor y nombre en el resumen.
   const SOUND_SWITCHES = [['sndWake', 'setSndWake', 'despertar'], ['sndWindows', 'setSndWindows', 'ventanas'],
                           ['sndStatus', 'setSndStatus', 'estado'], ['sndLevel', 'setSndLevel', 'nivel'],
@@ -5941,8 +6286,12 @@ HT.ui = (function () {
 
   const FOLD_SUMS = {
     'set-prefs': function (s) {
+      const tema = ACCENT_THEMES[s.accentTheme];
       return [s.theme === 'light' ? 'Tema claro' : 'Tema oscuro', FONT_NAMES[s.fontSize], CONTROL_NAMES[s.controls],
-              s.effects ? 'con efectos' : 'sin efectos'].concat(s.blankPenalty ? ['−25 por día en blanco'] : []).join(' · ');
+              s.effects ? 'con efectos' : 'sin efectos']
+        .concat(tema ? ['color ' + tema.name + (s.themeTabs.length === S.THEME_TABS.length ? ''
+          : ' en ' + (s.themeTabs.length ? s.themeTabs.length + ' pestañas' : 'ninguna pestaña'))] : [])
+        .concat(s.blankPenalty ? ['−25 por día en blanco'] : []).join(' · ');
     },
     'set-system': function (s) {
       const on = [];
@@ -5950,6 +6299,8 @@ HT.ui = (function () {
       if (s.sysBg) on.push('fondo vivo');
       if (s.sysScan) on.push('transición');
       if (s.rankAccent) on.push('color del rango');
+      if (s.buffsOn) on.push('estados');
+      if (s.streakWarn) on.push('aviso de racha');
       on.push(s.bootSplash ? 'arranque de ' + s.splashSecs + ' s' : 'sin arranque');
       return on.join(' · ');
     },
@@ -5969,7 +6320,7 @@ HT.ui = (function () {
       if (!s.punishOn) return 'Apagada · se enciende en el Sistema';
       return 'Al fallar ' + s.punishFrom + ' · ' + s.punishMins + ' min · −' + s.punishXp + ' EXP · ' +
              s.punishList.length + (s.punishList.length === 1 ? ' castigo' : ' castigos') +
-             (s.punishMajor ? ' · castigo mayor' : '');
+             (s.punishMajor ? ' · castigo mayor' : '') + (s.punishZone ? ' · zona' : '');
     },
     'set-today': function (s) {
       const extras = [];
@@ -5979,6 +6330,7 @@ HT.ui = (function () {
       if (s.showWeight) extras.push('peso');
       if (s.showNotes) extras.push('notas');
       if (s.showTasks) extras.push('tareas');
+      if (s.showHud) extras.push('HUD');
       if (s.miniGrid) extras.push('rejilla mini');
       if (s.shrinkHeader) extras.push('cabecera que se encoge');
       return 'Listón: ' + GOAL_NAMES[s.streakGoal] + ' · ' + (s.hideDone ? 'aparta cumplidos' : 'cumplidos en su sitio') +
@@ -6375,9 +6727,23 @@ HT.ui = (function () {
 
   let accentApplied = null;
 
-  /** El acento que toca: el del rango si está activado, si no el elegido. */
+  /* Temas de acento (2.15.0): un color fijo en las pestañas elegidas. En las
+     demás manda lo de siempre: el del rango o el de Preferencias. La ficha de
+     un hábito va con Hoy y el Plan con Histórico, como en la barra de abajo. */
+  const ACCENT_THEMES = {
+    hunter:  { name: 'Cazador',   hex: '#38bdf8' },
+    monarch: { name: 'Monarca',   hex: '#8b5cf6' },
+    crimson: { name: 'Carmesí',   hex: '#ef4444' },
+    emerald: { name: 'Esmeralda', hex: '#10b981' },
+    gold:    { name: 'Dorado',    hex: '#f59e0b' }
+  };
+  const TAB_NAMES = { today: 'Hoy', week: 'Histórico', notes: 'Notas', progress: 'Sistema', settings: 'Ajustes' };
+
+  /** El acento que toca: el tema en sus pestañas; si no, el del rango o el elegido. */
   function effectiveAccent() {
     const s = S.getSettings();
+    const tema = ACCENT_THEMES[s.accentTheme];
+    if (tema && s.themeTabs.indexOf(NAV_OF_VIEW[viewActual] || 'today') >= 0) return tema.hex;
     if (!s.rankAccent) return s.accent;
     return rankColor(St.levelInfo(S.getGame().points).rank.id) || s.accent;
   }
@@ -6638,6 +7004,7 @@ HT.ui = (function () {
     attr:        { tag: 'Atributo', group: null },
     punish:      { tag: 'Castigo',  group: null },
     task:        { tag: 'Tarea',    group: 'task' },
+    buff:        { tag: 'Estado',   group: 'buff' },
     start:       { tag: 'Sistema',  group: null },
     reset:       { tag: 'Sistema',  group: null }
   };
@@ -6647,6 +7014,7 @@ HT.ui = (function () {
     { id: 'mission', name: 'Misiones semanales' },
     { id: 'avoid',   name: 'Hitos de hábitos a evitar' },
     { id: 'task',    name: 'Tareas sueltas' },
+    { id: 'buff',    name: 'Estados alterados (netos)' },
     { id: 'penalty', name: 'Penalizaciones (netas)' }
   ];
   const LOG_PAGE = 60;
@@ -7316,6 +7684,9 @@ HT.ui = (function () {
     showDailyMissions: showDailyMissions, showPenalty: showPenalty, showRefund: showRefund,
     setLogFilter: setLogFilter, moreSysLog: moreSysLog, setDayLock: setDayLock,
     motionOk: motionOk,
+    showStreakWarn: showStreakWarn, showGoalDone: showGoalDone, showAvoidMilestone: showAvoidMilestone,
+    showPunishYesterday: showPunishYesterday,
+    openPenaltyZone: openPenaltyZone, closePenaltyZone: closePenaltyZone, showRivalBeaten: showRivalBeaten,
     renderAttributes: renderAttributes, renderHabitView: renderHabitView,
     renderSettings: renderSettings, renderPersist: renderPersist, applyAccent: applyAccent, applyControls: applyControls,
     applyTheme: applyTheme, applyFontSize: applyFontSize,

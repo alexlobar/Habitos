@@ -11,7 +11,7 @@ HT.store = (function () {
 
   const KEY = 'habitTracker.v1';
   const BACKUP_KEY = 'habitTracker.corrupt-backup';
-  const VERSION = 21;
+  const VERSION = 22;
   const SLOTS = ['morning', 'afternoon', 'night'];
   const MAX_NAME = 40;
   /* Las notas ya no se cortan a 500: desde la 1.7.0 tienen sección propia y
@@ -58,6 +58,16 @@ HT.store = (function () {
   const MAX_TASK_TEXT = 80;
   const TASK_KEEP_DAYS = 60;
 
+  /* Temas de acento (2.15.0): un color fijo para la app en las pestañas que
+     elijas. 'none' deja el de siempre (el del rango o el de Preferencias).
+     Los colores viven en ui.js; aquí solo se validan los nombres. */
+  const ACCENT_THEMES = ['none', 'hunter', 'monarch', 'crimson', 'emerald', 'gold'];
+  const THEME_TABS = ['today', 'week', 'notes', 'progress', 'settings'];
+  // Estados alterados (2.15.0): los días fijados que se guardan.
+  const MAX_BUFF_DAYS = 90;
+  // Rivales (2.16.0): tú hace 30 días, 3 meses, 6 y 9.
+  const RIVAL_DAYS = ['30', '90', '180', '270'];
+
   /* Hora de cumplimiento (2.14.0): minuto del día en que se marcó cumplido,
      por hábito y día. Se guardan los últimos 120 días de cada uno. */
   const MAX_DONE_DAYS = 120;
@@ -91,7 +101,7 @@ HT.store = (function () {
   // Empieza con el año: antes de esta fecha no se apunta nada (2.10.1).
   const SYSLOG_FROM = '2027-01-01';
   const SYSLOG_KINDS = ['habit', 'bonus', 'avoid', 'mission', 'penalty', 'refund', 'plan',
-                        'level', 'rank', 'achievement', 'goal', 'start', 'reset', 'attr', 'punish', 'task'];
+                        'level', 'rank', 'achievement', 'goal', 'start', 'reset', 'attr', 'punish', 'task', 'buff'];
   // Atributos y letras posibles (2.10.5): para guardar la mejor alcanzada.
   const ATTR_CODES = ['STR', 'VIT', 'AGI', 'INT', 'SEN'];
   const GRADES = 'EDCBAS';
@@ -221,6 +231,11 @@ HT.store = (function () {
         pinnedFolds: [],
         // 2.14.0: cabecera que se encoge, rejilla mini y tareas sueltas en Hoy.
         shrinkHeader: true, miniGrid: false, showTasks: true,
+        // 2.15.0: tema de acento y en qué pestañas, aviso de racha, HUD y estados.
+        accentTheme: 'none', themeTabs: THEME_TABS.slice(),
+        streakWarn: true, showHud: true, buffsOn: true,
+        // 2.16.0: zona de penalización, aura del jugador y rivales.
+        punishZone: true, aura: true, rivals: true,
         hideWeight: false, hideAvoid: false, hideNotes: false,
         blankPenalty: true,
         weightGoal: null
@@ -249,7 +264,8 @@ HT.store = (function () {
         avoidXpPaid: 0, lastExport: null, weekSummarySeen: null, levelLog: [], levelLogFrom: 0,
         freezes: 1, freezeWeek: U.toKey(U.startOfWeek(U.fromKey(today), 1)),
         missionPaid: {}, penalties: {}, penaltyFrom: today, attrBest: {},
-        streakPenalties: {}, streakPenaltyFrom: today
+        streakPenalties: {}, streakPenaltyFrom: today,
+        dayBuffs: {}, warnSeen: null, rivalWeek: {}
       }
     };
   }
@@ -825,6 +841,39 @@ HT.store = (function () {
     return out;
   }
 
+  /** Pestañas donde va el tema: solo las conocidas, sin repetir. Sin lista → todas. */
+  function cleanThemeTabs(list) {
+    if (!Array.isArray(list)) return THEME_TABS.slice();
+    return THEME_TABS.filter(function (t) { return list.indexOf(t) >= 0; });
+  }
+
+  /** { '30' | '90' | '180' | '270' → lunes }. */
+  function cleanRivalWeek(raw) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    RIVAL_DAYS.forEach(function (d) {
+      if (U.isValidKey(raw[d])) out[d] = raw[d];
+    });
+    return out;
+  }
+
+  /** { día → { ids: ['disciplina', …], pct } }, los últimos 90 días. */
+  function cleanDayBuffs(raw) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    Object.keys(raw).filter(U.isValidKey).sort().slice(-MAX_BUFF_DAYS).forEach(function (k) {
+      const d = raw[k];
+      if (!isObj(d)) return;
+      out[k] = {
+        ids: (Array.isArray(d.ids) ? d.ids : [])
+          .filter(function (id) { return typeof id === 'string' && /^[a-z]{3,20}$/.test(id); })
+          .slice(0, 8),
+        pct: U.clamp(Math.round(Number(d.pct) || 0), -50, 50)
+      };
+    });
+    return out;
+  }
+
   /** { hábito → { día → minuto (0-1439) } }, solo de hábitos que existen. */
   function cleanDoneTimes(raw, byId) {
     const out = {};
@@ -984,6 +1033,16 @@ HT.store = (function () {
         shrinkHeader: s.shrinkHeader !== false,
         miniGrid: s.miniGrid === true,
         showTasks: s.showTasks !== false,
+        // 2.15.0: sin tema salvo que se elija; el resto, encendido.
+        accentTheme: ACCENT_THEMES.indexOf(s.accentTheme) >= 0 ? s.accentTheme : 'none',
+        themeTabs: cleanThemeTabs(s.themeTabs),
+        streakWarn: s.streakWarn !== false,
+        showHud: s.showHud !== false,
+        buffsOn: s.buffsOn !== false,
+        // 2.16.0: encendidos salvo que se apaguen.
+        punishZone: s.punishZone !== false,
+        aura: s.aura !== false,
+        rivals: s.rivals !== false,
         showNotes: s.showNotes !== false,
         showFreeze: s.showFreeze !== false,
         showWeight: s.showWeight !== false,
@@ -1088,7 +1147,16 @@ HT.store = (function () {
         // por cada día en que se rompió, para devolverlo si el día se arregla,
         // y desde cuándo cuenta (no se cobran rachas rotas de antes).
         streakPenalties: cleanLedger(g.streakPenalties),
-        streakPenaltyFrom: U.isValidKey(g.streakPenaltyFrom) ? g.streakPenaltyFrom : today
+        streakPenaltyFrom: U.isValidKey(g.streakPenaltyFrom) ? g.streakPenaltyFrom : today,
+        // Estados alterados (2.15.0): día → { ids, pct }. Se fijan al empezar
+        // el día con lo que pasó el anterior y ya no cambian: así desmarcar un
+        // hábito devuelve justo lo que dio.
+        dayBuffs: cleanDayBuffs(g.dayBuffs),
+        // Día en que ya saltó el aviso de racha en peligro (2.15.0).
+        warnSeen: U.isValidKey(g.warnSeen) ? g.warnSeen : null,
+        // Rivales (2.16.0): por cada rival (días atrás), el lunes de la semana
+        // en que ya se celebró haberlo superado, para no repetirlo.
+        rivalWeek: cleanRivalWeek(g.rivalWeek)
       }
     };
   }
@@ -2214,6 +2282,14 @@ HT.store = (function () {
       shrinkHeader: next.shrinkHeader !== false,
       miniGrid: next.miniGrid === true,
       showTasks: next.showTasks !== false,
+      accentTheme: ACCENT_THEMES.indexOf(next.accentTheme) >= 0 ? next.accentTheme : 'none',
+      themeTabs: cleanThemeTabs(next.themeTabs),
+      streakWarn: next.streakWarn !== false,
+      showHud: next.showHud !== false,
+      buffsOn: next.buffsOn !== false,
+      punishZone: next.punishZone !== false,
+      aura: next.aura !== false,
+      rivals: next.rivals !== false,
       showNotes: next.showNotes !== false,
       showFreeze: next.showFreeze !== false,
       showWeight: next.showWeight !== false,
@@ -2619,6 +2695,34 @@ HT.store = (function () {
     return true;
   }
 
+  /* ── Estados alterados (2.15.0) ───────────────────────────── */
+
+  function getDayBuff(dateKey) {
+    return state.game.dayBuffs[dateKey] || null;
+  }
+
+  /** Fija los estados de un día. Solo una vez: si ya están, no se tocan. */
+  function setDayBuff(dateKey, ids, pct) {
+    if (!U.isValidKey(dateKey) || state.game.dayBuffs[dateKey]) return false;
+    state.game.dayBuffs = cleanDayBuffs(Object.assign({}, state.game.dayBuffs, {
+      [dateKey]: { ids: ids, pct: pct }
+    }));
+    save();
+    emit('game:buffs');
+    return true;
+  }
+
+  /** Rival superado esta semana: no se vuelve a celebrar hasta la que viene. */
+  function setRivalWeek(map) {
+    state.game.rivalWeek = cleanRivalWeek(Object.assign({}, state.game.rivalWeek, map));
+    save();
+  }
+
+  function setWarnSeen(dateKey) {
+    state.game.warnSeen = U.isValidKey(dateKey) ? dateKey : null;
+    save();
+  }
+
   /* ── Hora de cumplimiento (2.14.0) ────────────────────────── */
 
   /** { día → minuto } de un hábito (vacío si no hay). */
@@ -2699,6 +2803,8 @@ HT.store = (function () {
     getTasks: getTasks, addTask: addTask, setTaskDone: setTaskDone, deleteTask: deleteTask,
     TASK_XP: TASK_XP, TASK_DAY_CAP: TASK_DAY_CAP, MAX_TASK_TEXT: MAX_TASK_TEXT,
     getDoneTimes: getDoneTimes, setDoneTime: setDoneTime,
+    getDayBuff: getDayBuff, setDayBuff: setDayBuff, setWarnSeen: setWarnSeen, setRivalWeek: setRivalWeek,
+    THEME_TABS: THEME_TABS,
     clearStreakPenalty: clearStreakPenalty,
     getState: getState, getSettings: getSettings, getGame: getGame, getLastError: getLastError,
     getHabits: getHabits, getArchivedHabits: getArchivedHabits, getHabit: getHabit,
