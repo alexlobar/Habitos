@@ -189,6 +189,26 @@ HT.stats = (function () {
     });
   }
 
+  /* ── Resurrección de racha (2.17.0) ───────────────────────
+     Tras romper una racha ◈ de 14 días o más, una misión: 3 días perfectos
+     seguidos desde el día siguiente. Los días sin nada que hacer no cuentan
+     ni a favor ni en contra; uno pasado que no fue perfecto la hace fallar.
+     Hoy, mientras no esté perfecto, sigue en juego. */
+  const RESURRECT_FROM = 14;
+  const RESURRECT_DAYS = 3;
+
+  /** { done, failed, need }: días perfectos llevados y si ya no se puede. */
+  function resurrectProgress(r, todayKey) {
+    let done = 0;
+    for (let k = r.from; k <= todayKey && done < RESURRECT_DAYS; k = U.addDaysKey(k, 1)) {
+      const d = dayStats(k);
+      if (!d.total) continue;
+      if (d.perfect) { done++; continue; }
+      if (k < todayKey) return { done: done, failed: true, need: RESURRECT_DAYS };
+    }
+    return { done: done, failed: false, need: RESURRECT_DAYS };
+  }
+
   /* ── Enemigos derrotados (2.16.0) ─────────────────────────
      Cada día ya cerrado que aguantaste sin caer en un hábito a evitar (o
      sin pasarte del máximo) es un enemigo derrotado. Hoy no cuenta hasta
@@ -200,6 +220,55 @@ HT.stats = (function () {
       if (isActiveOn(habit, k) && isComplete(habit, S.getLog(habit.id, k))) n++;
     }
     return n;
+  }
+
+  /* ── Rango de amenaza (2.18.0) ────────────────────────────
+     Lo que te gana un hábito a evitar en los últimos 30 días ya cerrados
+     (hoy no cuenta, así no baila mientras apuntas): la parte de días en que
+     caíste (o te pasaste del máximo). S te gana la mitad de los días o más;
+     E, ninguno. */
+  const THREAT = [
+    { letter: 'S', from: 0.5 },
+    { letter: 'A', from: 0.3 },
+    { letter: 'B', from: 0.15 },
+    { letter: 'C', from: 0.07 },
+    { letter: 'D', from: 0.0001 },
+    { letter: 'E', from: 0 }
+  ];
+
+  /** { letter, pct, days } o null si no es de evitar o no tocó ningún día. */
+  function threatOf(habit, todayKey) {
+    if (!isAvoid(habit)) return null;
+    let dias = 0, caidas = 0;
+    for (let i = 1; i <= 30; i++) {
+      const k = U.addDaysKey(todayKey, -i);
+      if (k < habit.createdAt) break;
+      if (!isActiveOn(habit, k)) continue;
+      dias++;
+      if (!isComplete(habit, S.getLog(habit.id, k))) caidas++;
+    }
+    if (!dias) return null;
+    const r = caidas / dias;
+    return { letter: THREAT.filter(function (t) { return r >= t.from; })[0].letter, pct: Math.round(r * 100), days: dias };
+  }
+
+  /* ── Ejército de sombras (2.18.0) ─────────────────────────
+     Un hábito que llega a 30 días de racha (o un enemigo que llevas 30 días
+     sin dejar que te gane) se extrae como sombra. Su grado sale de su mejor
+     racha. */
+  const SHADOW_FROM = 30;
+  const SHADOW_RISE = 7;
+  const SHADOW_GRADES = [
+    { from: 365, name: 'Mariscal' },
+    { from: 180, name: 'Comandante' },
+    { from: 100, name: 'Élite' },
+    { from: 60,  name: 'Caballero' },
+    { from: 0,   name: 'Soldado' }
+  ];
+
+  function shadowGrade(habit, todayKey) {
+    const best = bestStreak(habit, todayKey);
+    return SHADOW_GRADES.filter(function (g) { return best >= g.from; })[0].name;
   }
 
   function enemiesDefeated(todayKey) {
@@ -2269,6 +2338,8 @@ HT.stats = (function () {
     dayBonus: dayBonus, earnedOn: earnedOn,
     BUFFS: BUFFS, computeBuffs: computeBuffs, buffsOf: buffsOf, buffPct: buffPct, dayBuffXp: dayBuffXp,
     rivals: rivals, enemiesOf: enemiesOf, enemiesDefeated: enemiesDefeated,
+    threatOf: threatOf, shadowGrade: shadowGrade, SHADOW_FROM: SHADOW_FROM, SHADOW_RISE: SHADOW_RISE,
+    resurrectProgress: resurrectProgress, RESURRECT_FROM: RESURRECT_FROM, RESURRECT_DAYS: RESURRECT_DAYS,
     streakValue: streakValue,
     ACHIEVEMENTS: ACHIEVEMENTS,
 

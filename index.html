@@ -3,7 +3,7 @@
      permite detectar que el navegador está sirviendo un index.html de una
      versión y unos .js de otra: esa mezcla dejaba la app pintada pero sin
      un solo botón que respondiera. -->
-<html lang="es" data-theme="dark" data-build="2.16.0">
+<html lang="es" data-theme="dark" data-build="2.18.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -47,6 +47,8 @@
     <div class="boot-splash__box">
       <p class="levelup__tag">Sistema</p>
       <p class="boot-splash__text" id="bootSplashText">Sincronizando con el jugador…</p>
+      <!-- Saludo del Sistema (2.16.1): se escribe justo después. -->
+      <p class="boot-splash__greet" id="bootSplashGreet"></p>
       <!-- Tu estado (2.10.4): lo rellena ui.js y aparece al terminar de escribir. -->
       <div class="boot-splash__status" id="bootSplashStatus" hidden></div>
     </div>
@@ -157,6 +159,12 @@
           <button type="button" class="btn btn--primary" id="btnAddHabit">
             <span aria-hidden="true">+</span> Nuevo hábito
           </button>
+        </div>
+
+        <!-- Resurrección en curso (2.17.0): cuántos días perfectos llevas. -->
+        <div class="resurrect-note" id="resurrectNote" hidden>
+          <span class="resurrect-note__icon" aria-hidden="true">✝</span>
+          <span id="resurrectNoteText">—</span>
         </div>
 
         <!-- Barra HUD (2.15.0): nivel, rango, racha, mejor atributo, estados
@@ -655,6 +663,10 @@
             <span aria-hidden="true">‹</span> Volver
           </button>
           <h1 class="view__title" id="titleProgress">Sistema</h1>
+          <!-- Guía del Sistema (2.17.0). -->
+          <button type="button" class="btn guide-btn" data-open-guide>
+            <span aria-hidden="true">?</span> Guía
+          </button>
         </div>
 
         <div class="progress-grid">
@@ -1023,10 +1035,25 @@
         <!-- "Por día de la semana" salió en la 2.7.5. -->
       </section>
 
+      <!-- ─── Vista: Guía del Sistema (2.17.0) ─── -->
+      <section class="view" id="view-guide" aria-labelledby="titleGuide" hidden>
+        <div class="view__head">
+          <button type="button" class="btn btn--ghost" id="btnBackFromGuide">
+            <span aria-hidden="true">‹</span> Volver
+          </button>
+          <h1 class="view__title" id="titleGuide">Guía del Sistema</h1>
+        </div>
+        <p class="guide-intro">Cómo funciona cada parte del Sistema. Debajo de cada título, en cian, cómo vas tú ahora mismo. Toca un apartado para leerlo.</p>
+        <div class="guide-list" id="guideList"></div>
+      </section>
+
       <!-- ─── Vista: Ajustes ─── -->
       <section class="view" id="view-settings" aria-labelledby="titleSettings" hidden>
         <div class="view__head">
           <h1 class="view__title" id="titleSettings">Ajustes</h1>
+          <button type="button" class="btn guide-btn" data-open-guide>
+            <span aria-hidden="true">?</span> Guía del Sistema
+          </button>
         </div>
 
         <details class="card fold fold--set" data-fold="set-prefs" style="--fold-tone: #7dd3fc">
@@ -1188,6 +1215,16 @@
             </span>
             <button type="button" class="switch" id="setStreakWarn"
                     role="switch" aria-checked="true" aria-labelledby="streakWarnLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="resurrectLabel">Resurrección de racha</span>
+              <span class="field-row__hint">Si pierdes una racha ◈ de 14 días o más, una misión: 3 días perfectos seguidos y la recuperas entera.</span>
+            </span>
+            <button type="button" class="switch" id="setResurrect"
+                    role="switch" aria-checked="true" aria-labelledby="resurrectLabel">
               <span class="switch__thumb"></span>
             </button>
           </div>
@@ -1414,6 +1451,26 @@
             </span>
             <button type="button" class="switch" id="setRivals"
                     role="switch" aria-checked="true" aria-labelledby="rivalsLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="threatLabel">Rango de amenaza</span>
+              <span class="field-row__hint">Una letra de E a S (☠B) en cada hábito a evitar según cuántos de los últimos 30 días te ganó. Al bajar, ventana «Enemigo debilitado».</span>
+            </span>
+            <button type="button" class="switch" id="setThreat"
+                    role="switch" aria-checked="true" aria-labelledby="threatLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="shadowsLabel">Ejército de sombras</span>
+              <span class="field-row__hint">A los 30 días de racha (o 30 sin caer en un hábito a evitar), el hábito se extrae como sombra y entra en tu ejército, en la ventana de estado. Si la racha se rompe, cae hasta volver a 7 días.</span>
+            </span>
+            <button type="button" class="switch" id="setShadows"
+                    role="switch" aria-checked="true" aria-labelledby="shadowsLabel">
               <span class="switch__thumb"></span>
             </button>
           </div>
@@ -2243,6 +2300,8 @@
       <ul class="status-win__attrs" id="stAttrs" aria-label="Atributos"></ul>
       <!-- Rivales (2.16.0): tú hace 30 días, 3, 6 y 9 meses. -->
       <div class="rivals" id="stRivals" aria-label="Rivales"></div>
+      <!-- Ejército de sombras (2.18.0). -->
+      <div class="shadows" id="stShadows" aria-label="Ejército de sombras"></div>
 
       <div class="status-win__actions">
         <button type="button" class="btn btn--ghost" data-close>Cerrar</button>
@@ -2250,6 +2309,7 @@
         <button type="button" class="btn" id="btnStatusShare">Compartir</button>
         <button type="button" class="btn btn--primary" id="btnStatusOpen">Abrir el Sistema</button>
       </div>
+      <button type="button" class="status-win__guide" data-open-guide>? Cómo funciona todo esto</button>
     </div>
   </div>
 

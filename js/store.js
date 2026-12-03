@@ -11,7 +11,7 @@ HT.store = (function () {
 
   const KEY = 'habitTracker.v1';
   const BACKUP_KEY = 'habitTracker.corrupt-backup';
-  const VERSION = 22;
+  const VERSION = 24;
   const SLOTS = ['morning', 'afternoon', 'night'];
   const MAX_NAME = 40;
   /* Las notas ya no se cortan a 500: desde la 1.7.0 tienen sección propia y
@@ -236,6 +236,10 @@ HT.store = (function () {
         streakWarn: true, showHud: true, buffsOn: true,
         // 2.16.0: zona de penalización, aura del jugador y rivales.
         punishZone: true, aura: true, rivals: true,
+        // 2.17.0: resurrección de racha.
+        resurrect: true,
+        // 2.18.0: rango de amenaza de los hábitos a evitar y ejército de sombras.
+        threat: true, shadows: true,
         hideWeight: false, hideAvoid: false, hideNotes: false,
         blankPenalty: true,
         weightGoal: null
@@ -265,7 +269,7 @@ HT.store = (function () {
         freezes: 1, freezeWeek: U.toKey(U.startOfWeek(U.fromKey(today), 1)),
         missionPaid: {}, penalties: {}, penaltyFrom: today, attrBest: {},
         streakPenalties: {}, streakPenaltyFrom: today,
-        dayBuffs: {}, warnSeen: null, rivalWeek: {}
+        dayBuffs: {}, warnSeen: null, rivalWeek: {}, resurrect: null, threat: {}, shadows: {}
       }
     };
   }
@@ -847,6 +851,45 @@ HT.store = (function () {
     return THEME_TABS.filter(function (t) { return list.indexOf(t) >= 0; });
   }
 
+  /**
+   * Resurrección (2.17.0): { day, lost, from, status }. `day` es el día en que
+   * se rompió la racha, `lost` los días que se perdieron, `from` el primero
+   * de la misión y `status` active | done | failed | cancelled.
+   */
+  function cleanResurrect(raw) {
+    if (!isObj(raw) || !U.isValidKey(raw.day) || !U.isValidKey(raw.from)) return null;
+    return {
+      day: raw.day,
+      lost: Math.max(0, Math.floor(Number(raw.lost) || 0)),
+      from: raw.from,
+      status: ['active', 'done', 'failed', 'cancelled'].indexOf(raw.status) >= 0 ? raw.status : 'cancelled'
+    };
+  }
+
+  function cleanThreat(raw, byId) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    Object.keys(raw).forEach(function (id) {
+      if (byId[id] && typeof raw[id] === 'string' && 'EDCBAS'.indexOf(raw[id]) >= 0 && raw[id].length === 1) out[id] = raw[id];
+    });
+    return out;
+  }
+
+  function cleanShadows(raw, byId) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    Object.keys(raw).forEach(function (id) {
+      const x = raw[id];
+      if (!byId[id] || !isObj(x) || !U.isValidKey(x.at)) return;
+      out[id] = {
+        name: typeof x.name === 'string' && x.name.trim() ? x.name.trim().slice(0, 24) : '',
+        at: x.at,
+        fallen: x.fallen === true
+      };
+    });
+    return out;
+  }
+
   /** { '30' | '90' | '180' | '270' → lunes }. */
   function cleanRivalWeek(raw) {
     const out = {};
@@ -938,7 +981,10 @@ HT.store = (function () {
     // Sin motivo y sin salvar no hay nada que guardar.
     if (!reason && !skip) return null;
 
-    return { reason: reason, note: cleanName(raw.note, '').slice(0, 80), skip: skip };
+    const out = { reason: reason, note: cleanName(raw.note, '').slice(0, 80), skip: skip };
+    // Salvado por una resurrección (2.17.0): no costó comodín, no lo devuelve.
+    if (skip && raw.res === true) out.res = true;
+    return out;
   }
 
   function cleanState(raw) {
@@ -1043,6 +1089,9 @@ HT.store = (function () {
         punishZone: s.punishZone !== false,
         aura: s.aura !== false,
         rivals: s.rivals !== false,
+        resurrect: s.resurrect !== false,
+        threat: s.threat !== false,
+        shadows: s.shadows !== false,
         showNotes: s.showNotes !== false,
         showFreeze: s.showFreeze !== false,
         showWeight: s.showWeight !== false,
@@ -1156,7 +1205,13 @@ HT.store = (function () {
         warnSeen: U.isValidKey(g.warnSeen) ? g.warnSeen : null,
         // Rivales (2.16.0): por cada rival (días atrás), el lunes de la semana
         // en que ya se celebró haberlo superado, para no repetirlo.
-        rivalWeek: cleanRivalWeek(g.rivalWeek)
+        rivalWeek: cleanRivalWeek(g.rivalWeek),
+        // Resurrección de racha (2.17.0): la misión en curso o la última.
+        resurrect: cleanResurrect(g.resurrect),
+        // Rango de amenaza (2.18.0): hábito a evitar → última letra vista.
+        threat: cleanThreat(g.threat, byId),
+        // Ejército de sombras (2.18.0): hábito → { name, at, fallen }.
+        shadows: cleanShadows(g.shadows, byId)
       }
     };
   }
@@ -2131,7 +2186,9 @@ HT.store = (function () {
     // El comodín solo se cobra al pasar de "cuenta" a "no cuenta".
     if (quiereSkip && !eraSkip && state.game.freezes <= 0) quiereSkip = false;
 
-    const limpia = cleanDayMark({ reason: reason, note: note, skip: quiereSkip });
+    // Un día salvado por resurrección (2.17.0) lo sigue estando sin coste.
+    const gratis = !!(antes && antes.res);
+    const limpia = cleanDayMark({ reason: reason, note: note, skip: quiereSkip, res: gratis && quiereSkip });
 
     if (!limpia) {
       clearDayMark(dateKey);
@@ -2139,7 +2196,7 @@ HT.store = (function () {
     }
 
     if (quiereSkip && !eraSkip) state.game.freezes--;
-    if (!quiereSkip && eraSkip) state.game.freezes = Math.min(MAX_FREEZES, state.game.freezes + 1);
+    if (!quiereSkip && eraSkip && !gratis) state.game.freezes = Math.min(MAX_FREEZES, state.game.freezes + 1);
 
     state.frozen[dateKey] = limpia;
     commit('freeze:change', dateKey);
@@ -2151,7 +2208,7 @@ HT.store = (function () {
     const antes = getDayMark(dateKey);
     if (!antes) return false;
 
-    if (antes.skip) state.game.freezes = Math.min(MAX_FREEZES, state.game.freezes + 1);
+    if (antes.skip && !antes.res) state.game.freezes = Math.min(MAX_FREEZES, state.game.freezes + 1);
     delete state.frozen[dateKey];
     commit('freeze:change', dateKey);
     return true;
@@ -2290,6 +2347,9 @@ HT.store = (function () {
       punishZone: next.punishZone !== false,
       aura: next.aura !== false,
       rivals: next.rivals !== false,
+      resurrect: next.resurrect !== false,
+      threat: next.threat !== false,
+      shadows: next.shadows !== false,
       showNotes: next.showNotes !== false,
       showFreeze: next.showFreeze !== false,
       showWeight: next.showWeight !== false,
@@ -2718,6 +2778,43 @@ HT.store = (function () {
     save();
   }
 
+  /* ── Amenaza y sombras (2.18.0) ───────────────────────────── */
+
+  function setThreat(map) {
+    state.game.threat = cleanThreat(Object.assign({}, state.game.threat, map), habitIndex());
+    save();
+  }
+
+  /** Cambia una sombra (o la crea con `patch` completo). `null` la borra. */
+  function setShadow(habitId, patch) {
+    const sh = Object.assign({}, state.game.shadows);
+    if (patch === null) delete sh[habitId];
+    else sh[habitId] = Object.assign({}, sh[habitId] || {}, patch);
+    state.game.shadows = cleanShadows(sh, habitIndex());
+    commit('game:shadows');
+  }
+
+  function setResurrect(r) {
+    state.game.resurrect = cleanResurrect(r);
+    save();
+    emit('game:resurrect');
+  }
+
+  /**
+   * El Sistema salva el día en que se rompió la racha (2.17.0): como un
+   * comodín, pero sin gastarlo. Queda marcado (`res`) para que quitarlo no
+   * regale un comodín que nunca se gastó.
+   */
+  function resurrectDay(dateKey) {
+    if (!U.isValidKey(dateKey)) return false;
+    const antes = getDayMark(dateKey);
+    if (antes && antes.skip) return false;
+    state.frozen[dateKey] = { reason: antes ? antes.reason : null,
+      note: 'Resurrección del Sistema', skip: true, res: true };
+    commit('freeze:change', dateKey);
+    return true;
+  }
+
   function setWarnSeen(dateKey) {
     state.game.warnSeen = U.isValidKey(dateKey) ? dateKey : null;
     save();
@@ -2804,6 +2901,7 @@ HT.store = (function () {
     TASK_XP: TASK_XP, TASK_DAY_CAP: TASK_DAY_CAP, MAX_TASK_TEXT: MAX_TASK_TEXT,
     getDoneTimes: getDoneTimes, setDoneTime: setDoneTime,
     getDayBuff: getDayBuff, setDayBuff: setDayBuff, setWarnSeen: setWarnSeen, setRivalWeek: setRivalWeek,
+    setResurrect: setResurrect, resurrectDay: resurrectDay, setThreat: setThreat, setShadow: setShadow,
     THEME_TABS: THEME_TABS,
     clearStreakPenalty: clearStreakPenalty,
     getState: getState, getSettings: getSettings, getGame: getGame, getLastError: getLastError,

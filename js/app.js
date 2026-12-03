@@ -392,6 +392,9 @@
     syncAttrRanks();
     syncPunish();                         // fallos de hoy en hábitos a evitar (2.11.0)
     syncRivals();                         // tú contra ti (2.16.0)
+    syncResurrect();                      // resurrección de racha (2.17.0)
+    syncThreats();                        // rango de amenaza (2.18.0)
+    syncShadows();                        // ejército de sombras (2.18.0)
 
     St.earnedAchievements(today).forEach(function (id) {
       if (S.unlockAchievement(id)) {
@@ -400,6 +403,114 @@
         UI.toast('Logro desbloqueado: ' + ach.name, { type: 'achievement', icon: ach.icon });
       }
     });
+  }
+
+  /* ── Resurrección de racha (2.17.0) ───────────────────────
+     Si ayer se rompió una racha ◈ de 14 días o más, el Sistema ofrece una
+     misión: 3 días perfectos seguidos desde hoy. Cumplida, el día en que se
+     rompió queda salvado (como con un comodín, sin gastarlo) y la racha
+     vuelve entera, con los 3 días nuevos encima. Si un día de la misión no
+     es perfecto, se pierde. Si el día roto se arregla por otro lado (un
+     comodín), la misión ya no hace falta y se retira sin más. ─────────── */
+  function syncResurrect() {
+    const s = S.getSettings();
+    const ayer = U.addDaysKey(today, -1);
+    let r = S.getGame().resurrect;
+
+    if (s.resurrect && (!r || (r.status !== 'active' && r.day !== ayer))) {
+      const perdidos = St.streakBrokenOn(ayer);
+      if (perdidos >= St.RESURRECT_FROM) {
+        S.setResurrect({ day: ayer, lost: perdidos, from: today, status: 'active' });
+        S.addLog({ k: 'achievement', xp: 0, d: ayer, n: 'Racha ◈ de ' + perdidos + ' días perdida: misión de resurrección' });
+        UI.showResurrectOffer(perdidos);
+        return;
+      }
+    }
+
+    r = S.getGame().resurrect;
+    if (!r || r.status !== 'active') return;
+    if (!St.streakBrokenOn(r.day)) {           // ya no está rota: nada que resucitar
+      S.setResurrect(Object.assign({}, r, { status: 'cancelled' }));
+      return;
+    }
+    const p = St.resurrectProgress(r, today);
+    if (p.failed) {
+      S.setResurrect(Object.assign({}, r, { status: 'failed' }));
+      S.addLog({ k: 'achievement', xp: 0, n: 'Misión de resurrección fallida' });
+      UI.showResurrectFailed(r.lost);
+    } else if (p.done >= p.need) {
+      S.resurrectDay(r.day);
+      S.setResurrect(Object.assign({}, r, { status: 'done' }));
+      S.addLog({ k: 'achievement', xp: 0, d: r.day, n: 'Resurrección: la racha ◈ vuelve (' + St.dayStreak(today) + ' días)' });
+      UI.showResurrected(St.dayStreak(today));
+    }
+  }
+
+  /* ── Rango de amenaza (2.18.0) ────────────────────────────
+     Se guarda la última letra de cada hábito a evitar. Si baja (te gana
+     menos), «Enemigo debilitado». Si sube, se apunta sin ventana. La
+     primera vez de cada hábito, solo se apunta. Con el hábito oculto
+     (Privacidad) se apunta igual, sin ventana. ──────────────────────── */
+  const THREAT_ORDER = 'EDCBAS';
+  function syncThreats() {
+    if (!S.getSettings().threat) return;
+    const visto = S.getGame().threat;
+    const nuevo = {};
+    S.getHabits().filter(St.isAvoid).forEach(function (h) {
+      const t = St.threatOf(h, today);
+      if (!t || visto[h.id] === t.letter) return;
+      nuevo[h.id] = t.letter;
+      const antes = visto[h.id];
+      if (antes && THREAT_ORDER.indexOf(t.letter) < THREAT_ORDER.indexOf(antes)) {
+        S.addLog({ k: 'achievement', xp: 0, h: h.id, n: 'Enemigo debilitado: ' + h.name + ' ' + antes + ' → ' + t.letter });
+        if (!UI.isHiddenHabit(h)) UI.showThreatDown(h, antes, t);
+      }
+    });
+    if (Object.keys(nuevo).length) S.setThreat(nuevo);
+  }
+
+  /* ── Ejército de sombras (2.18.0) ─────────────────────────
+     30 días de racha (o 30 sin que un enemigo te gane): extracción. Si la
+     racha se rompe —se mira el último día cerrado, así un fallo de hoy que
+     deshaces no la tumba—, la sombra cae; se levanta otra vez al volver a
+     7 días. ─────────────────────────────────────────────────────────── */
+  /** ¿El último día ya cerrado en que tocaba este hábito quedó sin cumplir? */
+  function lastClosedMissed(h, desde) {
+    for (let i = 0, k = desde; i < 14 && k >= h.createdAt; i++, k = U.addDaysKey(k, -1)) {
+      if (S.isFrozen(k) || !St.isActiveOn(h, k)) continue;
+      return !St.isComplete(h, S.getLog(h.id, k));
+    }
+    return false;
+  }
+
+  function syncShadows() {
+    if (!S.getSettings().shadows) return;
+    const ayer = U.addDaysKey(today, -1);
+    const sombras = S.getGame().shadows;
+    const nuevas = [];
+    S.getHabits().forEach(function (h) {
+      const sh = sombras[h.id];
+      const racha = St.currentStreak(h, today);
+      if (!sh) {
+        if (racha < St.SHADOW_FROM) return;
+        S.setShadow(h.id, { name: '', at: today, fallen: false });
+        S.addLog({ k: 'achievement', xp: 0, h: h.id, n: 'Extracción de sombra: ' + h.name });
+        if (!UI.isHiddenHabit(h)) nuevas.push(h);
+        return;
+      }
+      if (!sh.fallen && racha < St.SHADOW_RISE && lastClosedMissed(h, ayer)) {
+        S.setShadow(h.id, { fallen: true });
+        S.addLog({ k: 'achievement', xp: 0, h: h.id, n: 'Sombra caída: ' + (sh.name || h.name) });
+        if (!UI.isHiddenHabit(h)) UI.toast('La sombra de ' + h.name + ' ha caído. Se levantará con 7 días de racha.', { icon: '☾' });
+      } else if (sh.fallen && racha >= St.SHADOW_RISE) {
+        S.setShadow(h.id, { fallen: false });
+        S.addLog({ k: 'achievement', xp: 0, h: h.id, n: 'La sombra se levanta: ' + (sh.name || h.name) });
+        if (!UI.isHiddenHabit(h)) UI.showShadowRise(h, sh.name);
+      }
+    });
+    // Varias a la vez (p. ej. al actualizar con rachas largas): una sola ventana.
+    if (nuevas.length === 1) UI.showShadowExtract(nuevas[0]);
+    else if (nuevas.length > 1) UI.showShadowExtractMany(nuevas);
   }
 
   /* ── Rivales (2.16.0) ─────────────────────────────────────
@@ -2046,6 +2157,9 @@
     ensurePunishDay();           // día nuevo de castigos (2.11.0)
     paintPunish();               // lo de ayer que haya caducado, antes de fijar los estados
     lockBuffs();                 // estados alterados del día nuevo (2.15.0)
+    syncResurrect();             // ¿ayer se rompió una racha larga? (2.17.0)
+    syncThreats();               // la amenaza cambia al cerrarse un día (2.18.0)
+    syncShadows();
     dirty.all = true;
     dirty.economy = true;        // ayer acaba de cerrarse, y quizá una semana
     scheduleFlush();
@@ -2857,6 +2971,36 @@
     toggle(els.setPunishZone, 'punishZone');
     toggle(els.setAura, 'aura');
     toggle(els.setRivals, 'rivals');
+    toggle(els.setResurrect, 'resurrect');
+    toggle(els.setThreat, 'threat');
+    toggle(els.setShadows, 'shadows');
+    // Ejército de sombras: ponerle nombre a una (✎ en la ventana de estado).
+    els.stShadows.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-shadow-rename]');
+      if (b) UI.renameShadow(b.dataset.shadowRename);
+    });
+    els.stShadows.addEventListener('keydown', function (e) {
+      const inp = e.target.closest('.shadow__input');
+      if (!inp) return;
+      if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); inp.dataset.cancel = '1'; inp.blur(); }
+    });
+    els.stShadows.addEventListener('focusout', function (e) {
+      const inp = e.target.closest('.shadow__input');
+      if (!inp) return;
+      if (inp.dataset.cancel !== '1') S.setShadow(inp.dataset.id, { name: inp.value });
+      UI.renderShadows(today);
+    });
+    // Guía del Sistema (2.17.0): desde el Sistema, la ventana de estado y Ajustes.
+    U.$$('[data-open-guide]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        UI.closeStatus();
+        UI.setView('guide');
+        UI.renderGuide(today);
+        window.scrollTo(0, 0);
+      });
+    });
+    els.btnBackFromGuide.addEventListener('click', function () { UI.setView('progress'); UI.renderProgress(currentDate); });
     els.btnPzDone.addEventListener('click', completePunish);
     els.btnPzMin.addEventListener('click', function () { UI.closePenaltyZone(); });
     els.penaltyZone.addEventListener('keydown', function (e) {

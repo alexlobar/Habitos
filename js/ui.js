@@ -67,7 +67,7 @@ HT.ui = (function () {
   // mientras se mira sigue marcada esa sección.
   const NAV_OF_VIEW = {
     today: 'today', week: 'week', notes: 'notes',
-    progress: 'progress', habit: 'today', plan: 'week', settings: 'settings'
+    progress: 'progress', habit: 'today', plan: 'week', settings: 'settings', guide: 'progress'
   };
 
   // Iconos sugeridos. Se guardan como array y no como una cadena para
@@ -109,7 +109,7 @@ HT.ui = (function () {
       'attrList', 'statQuests', 'statTrophies',
       'ascents', 'ascentsCount', 'ascentsList', 'ascentsNote',
       'levelUp', 'levelUpLevel', 'levelUpRank', 'levelUpHint', 'levelUpTitle', 'levelUpList',
-      'setSysSound', 'dayGrade', 'setBootSplash', 'bootSplash', 'bootSplashText',
+      'setSysSound', 'dayGrade', 'setBootSplash', 'bootSplash', 'bootSplashText', 'bootSplashGreet',
       'statusWin', 'statusTitle', 'stLevel', 'stRank', 'stRankLetter', 'stRankName', 'stFill', 'stXp',
       'stStats', 'stAttrs', 'btnStatusOpen',
       'setSysTheme', 'setSysBg', 'setRankAccent', 'setSplashSecs', 'accentHint', 'bootSplashStatus',
@@ -132,6 +132,10 @@ HT.ui = (function () {
       // 2.16.0: zona de penalización, aura, rivales y enemigos derrotados.
       'penaltyZone', 'pzTitle', 'pzTime', 'pzTask', 'pzList', 'pzHint', 'pzMore', 'pzSand', 'btnPzMin', 'btnPzDone',
       'levelAura', 'stRivals', 'hEnemies', 'setPunishZone', 'setAura', 'setRivals',
+      // 2.17.0: guía del Sistema y resurrección.
+      'guideList', 'btnBackFromGuide', 'resurrectNote', 'resurrectNoteText', 'setResurrect',
+      // 2.18.0: rango de amenaza y ejército de sombras.
+      'stShadows', 'setThreat', 'setShadows',
       'setSndWake', 'setSndWindows', 'setSndStatus', 'setSndLevel', 'setSndHabit', 'setSndPunish', 'punishTag', 'punishTask', 'punishTime', 'btnPunishDone',
       'setPunishOn', 'punishHint', 'setPunishFrom', 'setPunishMins', 'setPunishXp', 'setPunishList', 'dayLock', 'dayLockIcon', 'dayLockTitle', 'dayLockHint', 'btnDayLock',
       'sysLogCard', 'sysLogCount', 'sysLogTotals', 'sysLogSources', 'sysLogList', 'sysLogEmpty', 'btnSysLogMore',
@@ -210,7 +214,8 @@ HT.ui = (function () {
       habit: $('#view-habit'),
       notes: $('#view-notes'),
       plan: $('#view-plan'),
-      settings: $('#view-settings')
+      settings: $('#view-settings'),
+      guide: $('#view-guide')                 // guía del Sistema (2.17.0)
     };
     els.navItems = U.$$('.nav__item');
 
@@ -1268,8 +1273,9 @@ HT.ui = (function () {
 
     openSysWindow({
       kind: 'daily',
-      // Saludo según la hora (2.15.0), en la etiqueta de arriba.
-      tag: 'Sistema · ' + greeting(),
+      // Saludo según la hora (2.15.0). Desde la 2.16.1 sale en el arranque,
+      // tras «Sincronizando con el jugador…»; aquí solo si no hubo arranque.
+      tag: greetedAtBoot ? 'Sistema' : 'Sistema · ' + greeting(),
       title: 'Misiones diarias',
       big: '+' + fmtNum.format(pend.xp) + ' EXP',
       chip: faltan.length === 1 ? '1 misión disponible' : faltan.length + ' misiones disponibles',
@@ -1504,6 +1510,7 @@ HT.ui = (function () {
      con su barra: lo ganado hoy (hábitos, bonos, estados y tareas) contra
      lo que darías cumpliéndolo todo. Solo mirando hoy. ─────────────────── */
   function renderHud(dateKey, todayKey, info) {
+    renderResurrectNote(dateKey, todayKey);
     const ver = S.getSettings().showHud && dateKey === todayKey;
     els.hud.hidden = !ver;
     if (!ver) return;
@@ -1669,6 +1676,7 @@ HT.ui = (function () {
       els.stAttrs.appendChild(attrRow(a, 'status-win__attr'));
     });
     renderRivals(todayKey);                                 // rivales (2.16.0)
+    renderShadows(todayKey);                                // ejército de sombras (2.18.0)
 
     playFile('sistema', 'sndStatus');     // la ventana de estado también suena (2.11.0)
     lastFocused = document.activeElement;
@@ -1738,6 +1746,8 @@ HT.ui = (function () {
     box.appendChild(attrs);
   }
 
+  let greetedAtBoot = false;              // el saludo ya salió en el arranque (2.16.1)
+
   function runBootSplash(enabled, done) {
     const splash = els.bootSplash;
     const acabar = function () {
@@ -1765,7 +1775,12 @@ HT.ui = (function () {
     const arrancar = function (inicio) {
       const t0 = inicio || 120;
       splash.classList.remove('is-waiting');
-      const dura = typeText(els.bootSplashText, 'Sincronizando con el jugador…', t0, timers, false, 32);
+      const dura1 = typeText(els.bootSplashText, 'Sincronizando con el jugador…', t0, timers, false, 32);
+      // El saludo del Sistema (2.16.1), justo debajo y en cuanto termina la
+      // primera línea. Ya saludado aquí, la ventana de misiones no repite.
+      const saludo = greeting() + '.';
+      const dura = dura1 + 180 + typeText(els.bootSplashGreet, saludo, t0 + dura1 + 180, timers, false, 32);
+      greetedAtBoot = true;
       timers.push(setTimeout(function () {
         els.bootSplashStatus.hidden = false;
         void els.bootSplashStatus.offsetWidth;
@@ -2154,6 +2169,18 @@ HT.ui = (function () {
 
   // Lo nuevo de cada versión, para la ventana. Solo hace falta la actual.
   const CHANGELOG = {
+    '2.18.0': [
+      ['☾', 'Ejército de sombras: 30 días de racha y el hábito se une a tu ejército'],
+      ['☠', 'Rango de amenaza en cada hábito a evitar, de E a S, y «Enemigo debilitado»']
+    ],
+    '2.17.0': [
+      ['?', 'Guía del Sistema: cada mecánica explicada y cómo vas tú en ella'],
+      ['✝', 'Resurrección: pierde una racha de 14+ días y recupérala con 3 días perfectos'],
+      ['🔥', 'El aura arde más (y en cian) con Disciplina o Concentración']
+    ],
+    '2.16.1': [
+      ['◈', 'El saludo del Sistema sale al arrancar, tras «Sincronizando con el jugador…»']
+    ],
     '2.16.0': [
       ['☠', 'Zona de penalización: el desierto rojo con la cuenta atrás tras cada castigo'],
       ['🔥', 'Aura del jugador en la chapa del nivel, según tu racha y tus estados'],
@@ -2492,16 +2519,23 @@ HT.ui = (function () {
      La chapa del nivel desprende llamas según tu estado: azul desde 7 días
      de racha ◈, morada desde 30, dorada desde 100; gris y apagada si hoy
      arrastras Fatiga o Herido. Sin racha ni estados malos, nada. */
+  /* Desde la 2.17.0 los estados buenos (Disciplina, Concentración) la
+     avivan: más brillo y chispas cian. Sin racha de 7, un estado bueno ya
+     enciende un aura cian propia. */
   function auraOf(todayKey) {
     if (!S.getSettings().aura) return '';
-    if (St.buffsOf(todayKey).some(function (b) { return !b.good; })) return 'weak';
+    const estados = St.buffsOf(todayKey);
+    if (estados.some(function (b) { return !b.good; })) return 'weak';
     const r = St.dayStreak(todayKey);
-    return r >= 100 ? 'gold' : r >= 30 ? 'monarch' : r >= 7 ? 'blue' : '';
+    const tramo = r >= 100 ? 'gold' : r >= 30 ? 'monarch' : r >= 7 ? 'blue' : '';
+    return tramo || (estados.some(function (b) { return b.good; }) ? 'cyan' : '');
   }
 
   function paintAura(todayKey) {
     const a = auraOf(todayKey);
     els.levelBadge.dataset.aura = a;
+    els.levelBadge.dataset.auraBoost = a && a !== 'weak' &&
+      St.buffsOf(todayKey).some(function (b) { return b.good; }) ? 'on' : 'off';
     if (!a || els.levelAura.firstChild) return;
     for (let i = 0; i < 9; i++) {
       const f = el('span');
@@ -2511,6 +2545,410 @@ HT.ui = (function () {
       f.style.setProperty('--delay', (-Math.random() * 2).toFixed(2) + 's');
       els.levelAura.appendChild(f);
     }
+  }
+
+  /* ── Rango de amenaza y ejército de sombras (2.18.0) ──────── */
+
+  function showThreatDown(habit, antes, t) {
+    if (!motionOk()) {
+      toast('Enemigo debilitado: ' + habit.name + ', amenaza ' + antes + ' → ' + t.letter + '.', { type: 'achievement', icon: '☠' });
+      return;
+    }
+    openSysWindow({
+      kind: 'threat',
+      title: 'Enemigo debilitado',
+      big: antes + ' → ' + t.letter,
+      chip: habit.icon + ' ' + habit.name,
+      hint: 'Ahora te gana el ' + t.pct + ' % de los días. Sigue así hasta dejarlo en E.',
+      duration: 4200
+    });
+  }
+
+  function showShadowExtract(habit) {
+    const enemigo = St.isAvoid(habit);
+    if (!motionOk()) {
+      toast('Extracción de sombra: ' + habit.name + ' se une a tu ejército.', { type: 'achievement', icon: '☾', duration: 7000 });
+      return;
+    }
+    openSysWindow({
+      kind: 'shadow',
+      glitch: true,
+      title: 'Extracción de sombra',
+      big: '¡Levántate!',
+      chip: habit.icon + ' ' + habit.name,
+      hint: (enemigo ? '30 días sin que te gane: el enemigo vencido' : '30 días de racha: el hábito') +
+            ' se une a tu ejército. Ponle nombre en tu ventana de estado.',
+      duration: 6500
+    });
+  }
+
+  function showShadowExtractMany(habits) {
+    if (!motionOk()) {
+      toast('Extracción de sombras: ' + habits.map(function (h) { return h.name; }).join(', ') + ' se unen a tu ejército.',
+            { type: 'achievement', icon: '☾', duration: 8000 });
+      return;
+    }
+    openSysWindow({
+      kind: 'shadow',
+      glitch: true,
+      title: 'Extracción de sombras',
+      big: '¡Levantaos!',
+      chip: habits.length + ' sombras se unen a tu ejército',
+      list: habits.map(function (h) { return { icon: h.icon, text: h.name, xp: '☾' }; }),
+      hint: '30 días de racha cada una. Ponles nombre en tu ventana de estado.',
+      duration: 7500
+    });
+  }
+
+  function showShadowRise(habit, nombre) {
+    if (!motionOk()) {
+      toast('La sombra ' + (nombre || 'de ' + habit.name) + ' se levanta otra vez.', { type: 'achievement', icon: '☾' });
+      return;
+    }
+    openSysWindow({
+      kind: 'shadow',
+      title: 'La sombra se levanta',
+      big: nombre || habit.name,
+      chip: habit.icon + ' ' + habit.name + ' · 7 días de racha',
+      hint: 'Vuelve a tu ejército.',
+      duration: 4200
+    });
+  }
+
+  /** El ejército en la ventana de estado: nombre (✎ para cambiarlo), hábito, grado y si está en pie. */
+  function renderShadows(todayKey) {
+    const box = els.stShadows;
+    box.textContent = '';
+    box.hidden = !S.getSettings().shadows;
+    if (box.hidden) return;
+    const sombras = S.getGame().shadows;
+    const lista = S.getHabits(true).filter(function (h) { return sombras[h.id] && !isHiddenHabit(h); });
+    const enPie = lista.filter(function (h) { return !sombras[h.id].fallen; }).length;
+    box.appendChild(el('p', { class: 'shadows__title',
+      text: 'Ejército de sombras · ' + (lista.length ? enPie + ' en pie' + (lista.length > enPie ? ' · ' + (lista.length - enPie) + ' caídas' : '') : 'vacío') }));
+    if (!lista.length) {
+      box.appendChild(el('p', { class: 'shadows__none', text: 'Llega a 30 días de racha en un hábito (o 30 sin caer en uno a evitar) para extraer tu primera sombra.' }));
+      return;
+    }
+    lista.forEach(function (h) {
+      const sh = sombras[h.id];
+      const row = el('div', { class: 'shadow', 'data-fallen': sh.fallen ? 'true' : 'false' });
+      row.appendChild(el('span', { class: 'shadow__icon', 'aria-hidden': 'true', text: h.icon }));
+      const txt = el('span', { class: 'shadow__txt' });
+      if (renaming === h.id) {
+        txt.appendChild(el('input', { class: 'input shadow__input', type: 'text', maxlength: '24', value: sh.name,
+          placeholder: 'Nombre de la sombra', 'data-id': h.id, 'aria-label': 'Nombre de la sombra de ' + h.name }));
+      } else {
+        txt.appendChild(el('span', { class: 'shadow__name', text: sh.name || 'Sin nombre' }));
+      }
+      txt.appendChild(el('span', { class: 'shadow__meta', text: h.name + ' · ' + St.shadowGrade(h, todayKey) +
+        (sh.fallen ? ' · caída (7 días de racha para levantarla)' : ' · en pie') }));
+      row.appendChild(txt);
+      if (renaming !== h.id) {
+        row.appendChild(el('button', { type: 'button', class: 'shadow__edit', 'data-shadow-rename': h.id,
+          'aria-label': 'Poner nombre a la sombra de ' + h.name, title: 'Poner nombre', text: '✎' }));
+      }
+      box.appendChild(row);
+    });
+    if (renaming) {
+      const inp = $('.shadow__input', box);
+      if (inp) { inp.focus(); inp.select(); }
+      renaming = null;
+    }
+  }
+
+  let renaming = null;
+  function renameShadow(habitId) {
+    renaming = habitId;
+    renderShadows(U.todayKey());
+  }
+
+  /* ── Resurrección de racha (2.17.0) ───────────────────────── */
+
+  /** La línea de Hoy con la misión en curso: «1 de 3 días perfectos». */
+  function renderResurrectNote(dateKey, todayKey) {
+    const r = S.getGame().resurrect;
+    const ver = !!r && r.status === 'active' && dateKey === todayKey && S.getSettings().resurrect;
+    els.resurrectNote.hidden = !ver;
+    if (!ver) return;
+    const p = St.resurrectProgress(r, todayKey);
+    const hoy = St.dayStats(todayKey);
+    els.resurrectNoteText.textContent = 'Resurrección: ' + p.done + ' de ' + p.need + ' días perfectos · racha de ' +
+      r.lost + ' días en juego' + (hoy.total && !hoy.perfect ? ' · hoy te faltan ' + (hoy.total - hoy.done) : '');
+  }
+
+  function showResurrectOffer(perdidos) {
+    const txt = 'Cumple 3 días perfectos seguidos, empezando hoy, y el Sistema te devolverá la racha.';
+    if (!motionOk()) {
+      toast('Racha de ' + perdidos + ' días perdida. ' + txt, { icon: '✝', duration: 10000 });
+      return;
+    }
+    openSysWindow({
+      kind: 'resurrect',
+      glitch: true,
+      title: 'Racha perdida',
+      big: perdidos + ' días',
+      chip: 'Misión de resurrección: 3 días perfectos',
+      hint: txt + ' Un día que no sea perfecto y se pierde.',
+      duration: 7000,
+      confetti: false
+    });
+  }
+
+  function showResurrected(dias) {
+    if (!motionOk()) {
+      toast('¡Levántate! Tu racha ◈ vuelve: ' + dias + ' días.', { type: 'achievement', icon: '✝', duration: 8000 });
+      return;
+    }
+    openSysWindow({
+      kind: 'resurrect',
+      glitch: true,
+      title: '¡Levántate!',
+      big: '◈ ' + dias + ' días',
+      chip: 'Racha recuperada',
+      hint: 'El Sistema salva el día en que cayó. Tu racha sigue viva.',
+      duration: 5200
+    });
+  }
+
+  function showResurrectFailed(perdidos) {
+    if (!motionOk()) {
+      toast('Misión de resurrección fallida: la racha de ' + perdidos + ' días no vuelve.', { icon: '✝' });
+      return;
+    }
+    openSysWindow({
+      kind: 'penalty',
+      title: 'Resurrección fallida',
+      big: 'Racha perdida',
+      chip: perdidos + ' días',
+      hint: 'No fue un día perfecto. Empieza una racha nueva: el Sistema no espera.',
+      duration: 4200,
+      confetti: false
+    });
+  }
+
+  /* ── Guía del Sistema (2.17.0) ────────────────────────────
+     Cada mecánica explicada, con una línea de cómo vas tú ahora mismo. Se
+     abre desde el Sistema, la ventana de estado y Ajustes. ───────────── */
+  function dd(n) { return fmtNum.format(n) + (n === 1 ? ' día' : ' días'); }
+
+  const GUIDE = [
+    { icon: '⚡', title: 'EXP y nivel',
+      status: function (t) {
+        const i = St.levelInfo(S.getGame().points);
+        return 'Nivel ' + i.level + ' · ' + fmtNum.format(i.xp) + ' EXP en total · te faltan ' +
+               fmtNum.format(i.remaining) + ' para el nivel ' + (i.level + 1) + '.';
+      },
+      body: [
+        'Cada hábito cumplido da su EXP según la dificultad que le pusiste: 10 (muy fácil), 20, 25 (normal), 40 o 50 (muy difícil). Los hábitos a evitar no dan EXP al día: dan hitos (más abajo).',
+        'Bonos del día: si cumples el 80 % o más de lo que tocaba, +25 % de lo ganado en hábitos ese día; si lo cumples todo (día perfecto), +50 %. Siempre redondeado a 5.',
+        'Desmarcar devuelve exactamente lo que dio, así que la EXP nunca se infla marcando y desmarcando. Solo baja por penalizaciones: día en blanco, racha perdida y castigos no cumplidos.',
+        'Cada nivel pide un poco más de EXP que el anterior. La barra de la chapa de arriba es lo que llevas del nivel actual.'
+      ] },
+    { icon: '◆', title: 'Rangos',
+      status: function () {
+        const i = St.levelInfo(S.getGame().points);
+        const sig = St.RANKS.filter(function (r) { return r.from > i.level; })[0];
+        return 'Rango ' + i.rank.letter + ' (' + i.rank.name + ')' +
+               (sig ? ' · el ' + sig.letter + ' (' + sig.name + ') llega en el nivel ' + sig.from + '.' : ' · ya no hay rango más alto.');
+      },
+      body: [
+        'Cada 10 niveles subes de rango: E Novato, D Aprendiz, C Combatiente, B Élite, A Maestro, S Soberano, SS Monarca, SS+ Monarca supremo, SSS Leyenda, SSS+ Leyenda eterna y X (nivel 100), Fuera de escala.',
+        'Con «Color del rango» (Estilo del Sistema) el color principal de la app sigue a tu rango. Un tema de color (Preferencias) manda sobre él en las pestañas que elijas.',
+        'Cada hábito tiene además su propio rango de E a S según su racha (la letra pequeña de su icono): D a los 3 días, C a los 7, B a los 14, A a los 30 y S a los 60.'
+      ] },
+    { icon: '◈', title: 'Rachas',
+      status: function (t) {
+        const r = St.dayStreak(t), meta = St.streakGoalFor(t), d = St.dayStats(t);
+        const falta = Math.max(0, meta - d.done);
+        return '◈ ' + dd(r) + ' cumpliendo · ✎ ' + dd(St.activityStreak(t)) + ' registrando · ' +
+               (!d.total ? 'hoy no toca nada.' : falta ? 'hoy te faltan ' + falta + ' para mantener la ◈.' : 'hoy la ◈ ya está a salvo.');
+      },
+      body: [
+        '◈ (el rombo) cuenta los días seguidos en los que llegas al listón: los hábitos mínimos que eliges en Ajustes → La pantalla Hoy (1, 2, 3, un cuarto o la mitad de los del día). Es la racha que importa para el aura, Disciplina y la resurrección.',
+        '✎ (el lápiz) cuenta los días seguidos con cualquier registro: un hábito, un fallo apuntado, el peso, una nota o el motivo de un día malo. Premia presentarse.',
+        'Los días sin nada que hacer y los salvados con un comodín no cortan ninguna de las dos. Perder una ◈ de 3 días o más resta 25 EXP (se puede apagar), y se devuelve si arreglas el día.',
+        'Desde las 20:00, si la ◈ sigue viva y aún no llegas al listón, sale una ventana ámbar de advertencia, una vez al día.'
+      ] },
+    { icon: '♥', title: 'HP y MP',
+      status: function (t) {
+        const d = St.dayStats(t);
+        const hp = d.avoidTotal ? Math.round((d.avoidTotal - Math.min(d.slips, d.avoidTotal)) / d.avoidTotal * 100) : null;
+        const mp = d.total ? Math.round(d.done / d.total * 100) : 0;
+        return (hp === null ? 'Sin hábitos a evitar: sin HP' : 'HP ' + hp + '/100') + ' · MP ' + mp + '/100.';
+      },
+      body: [
+        'HP son los puntos de vida: empiezan en 100 cada día y cada hábito a evitar en el que caes quita su parte (con 4 hábitos a evitar, 25 cada uno). Con 25 o menos se pone roja y parpadea.',
+        'MP son los puntos de maná: empiezan en 0 y cada hábito cumplido suma su parte, hasta 100.',
+        'HP a 0 —caer en todos tus hábitos a evitar el mismo día— lanza el castigo mayor y mañana te deja Herido. MP a 100 es un día perfecto y mañana te da Concentración.'
+      ] },
+    { icon: '⚔', title: 'Estados alterados',
+      status: function (t) {
+        const hoy = St.buffsOf(t);
+        const man = St.computeBuffs(U.addDaysKey(t, 1)).ids.map(function (id) {
+          return St.BUFFS.filter(function (b) { return b.id === id; })[0].name;
+        });
+        return 'Hoy: ' + (hoy.length ? hoy.map(function (b) { return b.name + ' (' + pctTxt(b.pct) + ')'; }).join(', ') : 'ninguno') +
+               ' · si el día acabara ahora, mañana: ' + (man.length ? man.join(', ') : 'ninguno') + '.';
+      },
+      body: [
+        'Lo que pasa hoy deja estados para mañana, que suben o bajan la EXP de tus hábitos ese día: Disciplina +5 % (llegas al listón y la ◈ llega a 7 días o más), Concentración +5 % (día perfecto), Fatiga −10 % (no cumpliste una misión de castigo) y Herido −5 % (HP a 0).',
+        'Se suman entre sí y se aplican sobre todo lo ganado en hábitos ese día, como el bono de día perfecto. Se fijan al abrir la app (o a medianoche) y ya no cambian, así desmarcar siempre cuadra. Un día que no abres la app no tiene estados.',
+        'Los ves en la barra HUD de Hoy, en la ventana de estado y al principio de las misiones diarias. Se apagan en Estilo del Sistema.'
+      ] },
+    { icon: '🔥', title: 'Aura del jugador',
+      status: function (t) {
+        const a = auraOf(t), r = St.dayStreak(t);
+        if (!S.getSettings().aura) return 'Apagada en Detalles del Sistema.';
+        if (a === 'weak') return 'Gris: hoy arrastras un estado malo.';
+        const sig = r < 7 ? [7, 'azul'] : r < 30 ? [30, 'morada'] : r < 100 ? [100, 'dorada'] : null;
+        const nombre = { blue: 'Azul', monarch: 'Morada', gold: 'Dorada', cyan: 'Cian (por un estado bueno)' }[a] || 'Apagada';
+        return nombre + ' · ◈ ' + dd(r) + (sig ? ' · se vuelve ' + sig[1] + ' en ' + dd(sig[0] - r) + ' más.' : ' · al máximo.');
+      },
+      body: [
+        'La chapa del nivel (arriba a la derecha) desprende llamas según tu racha ◈: azules desde 7 días, moradas desde 30 y doradas desde 100.',
+        'Con un estado bueno (Disciplina o Concentración) arde más y suelta chispas cian; sin racha de 7, un estado bueno ya enciende un aura cian. Con Fatiga o Herido se vuelve gris y apagada, aunque tengas racha.',
+        'Es discreta a propósito: un brillo alrededor de la chapa y llamas pequeñas por arriba. Necesita los Efectos encendidos.'
+      ] },
+    { icon: '☠', title: 'Misión de castigo',
+      status: function () {
+        const s = S.getSettings();
+        const a = S.getActivePunish()[0];
+        if (a) return 'En marcha: ' + punishLabel(a.m) + ' · quedan ' + clockMs(a.m.deadline - Date.now()) + '.';
+        return s.punishOn ? 'Salta al fallar ' + s.punishFrom + (s.punishFrom === 1 ? ' hábito' : ' hábitos') + ' a evitar en el día · ' +
+               s.punishMins + ' min · −' + s.punishXp + ' EXP si no.' : 'Apagada.';
+      },
+      body: [
+        'Al apuntar fallos en hábitos a evitar, el Sistema te pone un castigo físico al azar de tu lista (Ajustes → Misión de castigo) con cuenta atrás. Primero sale la estatua, luego la ventana y después la zona de penalización: el desierto rojo con el tiempo en grande.',
+        'Al hacerlo, pulsa «Cumplida» (en la zona o en la barra roja) y confírmalo. Si se acaba el tiempo, pierdes su EXP (puede bajarte de nivel, nunca de 0) y mañana arrastras Fatiga; el primer arranque de mañana te lo recuerda con la estatua.',
+        'Castigo mayor: si caes en todos tus hábitos a evitar el mismo día (HP a 0), toda tu lista de una vez, con el doble de tiempo y el doble de EXP en juego. Si deshaces un fallo, se cancela sin coste.',
+        'La zona se puede minimizar; tocar la barra roja la vuelve a abrir.'
+      ] },
+    { icon: '✝', title: 'Resurrección de racha',
+      status: function (t) {
+        const r = S.getGame().resurrect;
+        if (!S.getSettings().resurrect) return 'Apagada.';
+        if (r && r.status === 'active') {
+          const p = St.resurrectProgress(r, t);
+          return 'En marcha: ' + p.done + ' de ' + p.need + ' días perfectos para recuperar ' + dd(r.lost) + ' de racha.';
+        }
+        return 'Sin misión. Se activa si pierdes una racha ◈ de ' + St.RESURRECT_FROM + ' días o más.';
+      },
+      body: [
+        'Si se rompe una racha ◈ de 14 días o más, al día siguiente el Sistema te ofrece una misión: 3 días perfectos seguidos, empezando ese mismo día.',
+        'Si la cumples, el día en que cayó queda salvado (como con un comodín, pero sin gastarlo) y la racha vuelve entera, con los 3 días nuevos encima: «¡Levántate!». Si uno de esos días no es perfecto, la misión se pierde.',
+        'Los días sin nada que hacer no cuentan ni a favor ni en contra. En Hoy, una línea te dice cómo vas.'
+      ] },
+    { icon: '⬜', title: 'Días en blanco y comodines',
+      status: function () {
+        const g = S.getGame();
+        return 'Comodines: ' + g.freezes + ' de ' + S.MAX_FREEZES + ' · recuperas uno cada semana.';
+      },
+      body: [
+        'Un día que tocaba algo y acaba sin ningún registro (ni hábitos, ni nota, ni peso, ni motivo) resta 25 EXP al día siguiente. Nunca te baja de nivel, y se devuelve si rellenas ese día.',
+        'Anotar el día (en Hoy) es gratis: dices por qué no salió. Salvarlo cuesta un comodín y hace que no cuente para las rachas. Recuperas un comodín por semana, hasta 4.',
+        'Ayer sigue abierto todo hoy para apuntar lo de anoche; los días anteriores se abren con un candado para corregirlos.'
+      ] },
+    { icon: '🎯', title: 'Misiones semanales',
+      status: function (t) {
+        const n = S.getMissions(S.weekKeyOf(t)).length;
+        return n ? 'Esta semana tienes ' + n + (n === 1 ? ' misión.' : ' misiones.') : 'Esta semana no tienes misiones: se eligen en el Plan.';
+      },
+      body: [
+        'Al planificar la semana puedes aceptar hasta tres misiones (cumplir un hábito N veces, N días perfectos, semana limpia en un hábito a evitar…). Cada una da 50 EXP y las tres, 50 más.',
+        'Las de «hacer» se pagan al llegar a la meta; las de «no hacer», al acabar la semana. Si una deja de cumplirse (porque desmarcas algo), su EXP se retira.'
+      ] },
+    { icon: '💧', title: 'Hitos de hábitos a evitar y enemigos',
+      status: function (t) {
+        if (S.getSettings().hideAvoid) return 'Ocultos por Privacidad.';
+        const peor = S.getHabits().filter(St.isAvoid).map(function (h) { return { h: h, t: St.threatOf(h, t) }; })
+          .filter(function (x) { return x.t; }).sort(function (a, b) { return b.t.pct - a.t.pct; })[0];
+        return '⚔ Enemigos derrotados: ' + fmtNum.format(St.enemiesDefeated(t)) +
+          (peor ? ' · el más peligroso: ' + peor.h.name + ' (amenaza ' + peor.t.letter + ').' : '.');
+      },
+      body: [
+        'Rango de amenaza: cada hábito a evitar lleva arriba a la derecha de su tarjeta una letra de E a S (☠B) según los días de los últimos 30 ya cerrados en que te ganó: S la mitad o más, A desde el 30 %, B desde el 15 %, C desde el 7 %, D si alguna vez y E si ninguna. Cuando baja, ventana «Enemigo debilitado».',
+        'Los hábitos a evitar dan EXP por aguantar: 7 días sin caer +50, 30 días +100, 100 días +200 y, desde ahí, +50 cada 30 días. Se cobran sobre tu mejor racha, así que una recaída no te quita lo ganado.',
+        'Cada día ya cerrado sin caer (o sin pasarte del máximo) es un enemigo derrotado. El total está en la ventana de estado y el de cada hábito, en su ficha.'
+      ] },
+    { icon: '☾', title: 'Ejército de sombras',
+      status: function (t) {
+        if (!S.getSettings().shadows) return 'Apagado en Detalles del Sistema.';
+        const sh = S.getGame().shadows;
+        const ids = Object.keys(sh);
+        if (!ids.length) {
+          const cerca = S.getHabits().map(function (h) { return { h: h, r: St.currentStreak(h, t) }; })
+            .sort(function (a, b) { return b.r - a.r; })[0];
+          return 'Sin sombras todavía' + (cerca && cerca.r ? ' · la más cercana: ' + cerca.h.name + ', a ' + dd(St.SHADOW_FROM - cerca.r) + '.' : '.');
+        }
+        const caidas = ids.filter(function (id) { return sh[id].fallen; }).length;
+        return ids.length + (ids.length === 1 ? ' sombra' : ' sombras') + ' · ' + (ids.length - caidas) + ' en pie' + (caidas ? ' · ' + caidas + ' caídas.' : '.');
+      },
+      body: [
+        'Cuando un hábito llega a 30 días de racha, o llevas 30 días sin caer en uno a evitar (un enemigo vencido), el Sistema extrae su sombra: «EXTRACCIÓN DE SOMBRA · ¡Levántate!». Pasa a tu ejército, en la ventana de estado, donde le pones nombre con ✎.',
+        'Su grado sale de la mejor racha del hábito: Soldado, Caballero desde 60 días, Élite desde 100, Comandante desde 180 y Mariscal desde 365.',
+        'Si la racha se rompe, la sombra cae (en gris). Se vuelve a levantar cuando ese hábito llega otra vez a 7 días de racha. No dan EXP: son tu historia.'
+      ] },
+    { icon: '⚔', title: 'Rivales',
+      status: function (t) {
+        const rs = St.rivals(t).filter(function (r) { return r.ok; });
+        if (!rs.length) return 'Aún sin datos: hace falta historia de hace 30 días.';
+        const gana = rs.filter(function (r) { return r.now > r.past; }).length;
+        return 'Vas por delante de ' + gana + ' de ' + rs.length + ' (tu EXP de 7 días: ' + fmtNum.format(rs[0].now) + ').';
+      },
+      body: [
+        'Tú contra ti: tu EXP de hábitos de los últimos 7 días contra la de los 7 días que acababan hace 30 días, 3, 6 y 9 meses. Están en la ventana de estado.',
+        'Superar a uno abre «Rival superado», una vez por semana y rival. Solo cuenta lo que sale de tus registros (hábitos, bonos y estados).'
+      ] },
+    { icon: '✓', title: 'Tareas sueltas',
+      status: function (t) {
+        const k = S.getTasks();
+        const hechas = k.filter(function (x) { return x.done === t; });
+        const xp = hechas.reduce(function (s, x) { return s + x.xp; }, 0);
+        return 'Hoy: ' + hechas.length + ' hechas (+' + xp + ' EXP) · ' + k.filter(function (x) { return !x.done; }).length + ' pendientes.';
+      },
+      body: [
+        'Cosas de una vez («Llamar al médico») en la tarjeta de Hoy. Cada una da +10 EXP, solo las 5 primeras del día. Desmarcarla o borrarla devuelve lo que dio.',
+        'Lo que no hagas pasa al día siguiente diciendo desde cuándo está. No cuentan para rachas, nota del día ni HP/MP.'
+      ] },
+    { icon: '◇', title: 'Atributos',
+      status: function (t) {
+        const a = St.attributes(t).reduce(function (x, y) { return y.value > x.value ? y : x; });
+        return 'El más alto: ' + a.code + ' ' + St.attrGrade(a.value) + ' (' + a.value + ' de 100).';
+      },
+      body: [
+        'Cinco atributos de 0 a 100 con letra de E a S: STR Fuerza (tu hábito de entreno), VIT Vitalidad (salud y físico), AGI Agilidad (hábitos a evitar), INT Inteligencia (aprendizaje) y SEN Concentración (desarrollo mental).',
+        'Cada hábito vale su constancia de los últimos 30 días por su experiencia (llega al máximo tras unas 12 semanas cumpliéndolo). El atributo es la media de los hábitos de su rama. Si una letra sube por primera vez, ventana del Sistema.'
+      ] },
+    { icon: '★', title: 'Logros y objetivos',
+      status: function (t) {
+        const hechos = S.getGoals().filter(function (g) { return g.doneAt; }).length;
+        return 'Logros ' + S.getGame().achievements.length + ' de ' + St.ACHIEVEMENTS.length + ' · objetivos cumplidos: ' + hechos + ' de ' + S.getGoals().length + '.';
+      },
+      body: [
+        'Los logros se desbloquean solos (semana impecable, rachas, coleccionista…) y están en el Sistema.',
+        'Los objetivos son metas tuyas con fecha en la ficha de un hábito («1000 páginas este año»). Al cumplirlos, ventana «Objetivo cumplido». No dan EXP.'
+      ] }
+  ];
+
+  function renderGuide(todayKey) {
+    els.guideList.textContent = '';
+    GUIDE.forEach(function (g) {
+      const sec = el('details', { class: 'card guide-sec' });
+      const sum = el('summary', { class: 'guide-sec__head' });
+      sum.appendChild(el('span', { class: 'guide-sec__icon', 'aria-hidden': 'true', text: g.icon }));
+      const txt = el('span', { class: 'guide-sec__txt' });
+      txt.appendChild(el('span', { class: 'guide-sec__title', text: g.title }));
+      let estado = '';
+      try { estado = g.status(todayKey); } catch (e) { estado = ''; }
+      if (estado) txt.appendChild(el('span', { class: 'guide-sec__status', text: estado }));
+      sum.appendChild(txt);
+      sec.appendChild(sum);
+      const body = el('div', { class: 'guide-sec__body' });
+      g.body.forEach(function (p) { body.appendChild(el('p', { text: p })); });
+      sec.appendChild(body);
+      els.guideList.appendChild(sec);
+    });
   }
 
   /* ── Rivales (2.16.0) ─────────────────────────────────────
@@ -2970,6 +3408,20 @@ HT.ui = (function () {
                     (avoid ? ' sin caer' : ' de racha');
     }
     if (icono) icono.setAttribute('aria-label', 'Ver detalle de ' + habit.name + ', rango ' + rango.letter);
+
+    // Rango de amenaza (2.18.0), arriba a la derecha de los hábitos a evitar.
+    const amenaza = avoid && S.getSettings().threat ? St.threatOf(habit, U.todayKey()) : null;
+    let ta = $('.threat-badge', li);
+    if (amenaza && !ta) { ta = el('span', { class: 'threat-badge' }); li.appendChild(ta); }
+    if (ta) {
+      ta.hidden = !amenaza;
+      if (amenaza) {
+        ta.textContent = '☠' + amenaza.letter;
+        ta.dataset.threat = amenaza.letter;
+        ta.title = 'Amenaza ' + amenaza.letter + ': te ganó el ' + amenaza.pct + ' % de los últimos ' + amenaza.days + ' días';
+      }
+    }
+    if (amenaza) li.dataset.threat = amenaza.letter; else delete li.dataset.threat;
 
     $('.progress__fill', li).style.setProperty('--pct', pct);
     $('.habit-card__pct', li).textContent = pct + '%';
@@ -5902,8 +6354,10 @@ HT.ui = (function () {
     // Enemigos derrotados (2.16.0).
     const caidos = St.enemiesOf(habit, todayKey);
     els.hEnemies.hidden = false;
+    const amenazaF = S.getSettings().threat ? St.threatOf(habit, todayKey) : null;
     els.hEnemies.textContent = '⚔ ' + fmtNum.format(caidos) + (caidos === 1 ? ' enemigo derrotado' : ' enemigos derrotados') +
-      ' · cada día ' + (capped ? 'sin pasarte' : 'sin caer') + ' es uno';
+      ' · cada día ' + (capped ? 'sin pasarte' : 'sin caer') + ' es uno' +
+      (amenazaF ? ' · ☠ amenaza ' + amenazaF.letter + ' (te ganó el ' + amenazaF.pct + ' % de los últimos ' + amenazaF.days + ' días)' : '');
     els.hStreakLabel.textContent = capped ? 'Días sin pasarte' : 'Días sin caer';
     els.hBestLabel.textContent = capped ? 'Récord sin pasarte' : 'Récord sin caer';
     els.hRateLabel.textContent = capped ? 'Días dentro (30 días)' : 'Días limpios (30 días)';
@@ -6202,6 +6656,9 @@ HT.ui = (function () {
     els.setPunishZone.setAttribute('aria-checked', s.punishZone ? 'true' : 'false');
     els.setAura.setAttribute('aria-checked', s.aura ? 'true' : 'false');
     els.setRivals.setAttribute('aria-checked', s.rivals ? 'true' : 'false');
+    els.setResurrect.setAttribute('aria-checked', s.resurrect ? 'true' : 'false');
+    els.setThreat.setAttribute('aria-checked', s.threat ? 'true' : 'false');
+    els.setShadows.setAttribute('aria-checked', s.shadows ? 'true' : 'false');
     els.setAccentTheme.value = s.accentTheme;
     U.$$('[data-theme-tab]', els.themeTabs).forEach(function (b) {
       b.setAttribute('aria-pressed', s.themeTabs.indexOf(b.dataset.themeTab) >= 0 ? 'true' : 'false');
@@ -6272,7 +6729,8 @@ HT.ui = (function () {
   const BACKUP_NAMES = { 7: 'aviso semanal', 14: 'aviso cada 2 semanas', 30: 'aviso mensual', 0: 'sin aviso' };
   const DETAIL_NAMES = [['hpMp', 'HP y MP'], ['habitRank', 'rango de hábitos'], ['xpFly', 'EXP que vuela'],
                         ['countUp', 'cifras que cuentan'], ['manaDust', 'llamas de maná'], ['appBadge', 'aviso en el icono'],
-                        ['newHabitWin', 'ventana al crear'], ['aura', 'aura'], ['rivals', 'rivales']];
+                        ['newHabitWin', 'ventana al crear'], ['aura', 'aura'], ['rivals', 'rivales'],
+                        ['threat', 'amenaza'], ['shadows', 'sombras']];
   // Sonidos uno por uno (2.13.0): ajuste, interruptor y nombre en el resumen.
   const SOUND_SWITCHES = [['sndWake', 'setSndWake', 'despertar'], ['sndWindows', 'setSndWindows', 'ventanas'],
                           ['sndStatus', 'setSndStatus', 'estado'], ['sndLevel', 'setSndLevel', 'nivel'],
@@ -6301,6 +6759,7 @@ HT.ui = (function () {
       if (s.rankAccent) on.push('color del rango');
       if (s.buffsOn) on.push('estados');
       if (s.streakWarn) on.push('aviso de racha');
+      if (s.resurrect) on.push('resurrección');
       on.push(s.bootSplash ? 'arranque de ' + s.splashSecs + ' s' : 'sin arranque');
       return on.join(' · ');
     },
@@ -7687,6 +8146,11 @@ HT.ui = (function () {
     showStreakWarn: showStreakWarn, showGoalDone: showGoalDone, showAvoidMilestone: showAvoidMilestone,
     showPunishYesterday: showPunishYesterday,
     openPenaltyZone: openPenaltyZone, closePenaltyZone: closePenaltyZone, showRivalBeaten: showRivalBeaten,
+    renderGuide: renderGuide, showResurrectOffer: showResurrectOffer, showResurrected: showResurrected,
+    showResurrectFailed: showResurrectFailed,
+    showThreatDown: showThreatDown, showShadowExtract: showShadowExtract, showShadowRise: showShadowRise,
+    showShadowExtractMany: showShadowExtractMany,
+    renderShadows: renderShadows, renameShadow: renameShadow,
     renderAttributes: renderAttributes, renderHabitView: renderHabitView,
     renderSettings: renderSettings, renderPersist: renderPersist, applyAccent: applyAccent, applyControls: applyControls,
     applyTheme: applyTheme, applyFontSize: applyFontSize,

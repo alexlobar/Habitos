@@ -6066,3 +6066,195 @@ body.has-zone .punish-bar { visibility: hidden; }
 .levelup[data-kind="rival"] .levelup__rank { white-space: normal; }
 .levelup[data-kind="rival"] .levelup__panel { box-shadow: 0 0 80px -20px #a78bfa, inset 0 1px 0 0 rgb(167 139 250 / .35); }
 .levelup[data-kind="rival"] .levelup__rank { border-color: #a78bfa; color: #ddd6fe; }
+
+/* ── 2.16.1 · Saludo en el arranque ── */
+.boot-splash__greet {
+  margin: 6px 0 0;
+  font-family: var(--sys-mono, monospace);
+  font-size: .92rem;
+  letter-spacing: .08em;
+  color: #9fe8ff;
+  text-shadow: 0 0 14px rgb(70 220 255 / .45);
+}
+.boot-splash__greet:empty { display: none; }
+
+/* ══ 2.17.0 ══════════════════════════════════════════════════ */
+
+/* ── Guía del Sistema ── */
+.guide-btn {
+  margin-left: auto;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: var(--accent-text, var(--accent));
+  font-weight: 600;
+}
+.guide-intro { margin: 0 0 var(--sp-4); font-size: var(--fs-sm); color: var(--text-muted); }
+.guide-list { display: grid; gap: var(--sp-2); }
+.guide-sec { padding: 0; overflow: hidden; }
+.guide-sec__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  cursor: pointer;
+  list-style: none;
+}
+.guide-sec__head::-webkit-details-marker { display: none; }
+.guide-sec__head::after {
+  content: "›";
+  margin-left: auto;
+  font-size: var(--fs-lg);
+  line-height: 1;
+  color: var(--text-muted);
+  transition: transform var(--dur) var(--ease);
+}
+.guide-sec[open] .guide-sec__head::after { transform: rotate(90deg); }
+.guide-sec__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  font-size: 17px;
+}
+.guide-sec__txt { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.guide-sec__title { font-family: var(--sys-mono, monospace); font-size: var(--fs-sm); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.guide-sec__status { font-size: var(--fs-xs); line-height: 1.4; color: #46dcff; }
+.guide-sec__body { padding: 0 var(--sp-4) var(--sp-4) calc(var(--sp-4) + 34px + var(--sp-3)); }
+.guide-sec__body p { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); line-height: 1.55; color: var(--text-muted); }
+.guide-sec__body p:last-child { margin-bottom: 0; }
+@media (max-width: 480px) { .guide-sec__body { padding-left: var(--sp-4); } }
+.status-win__guide {
+  display: block;
+  margin: var(--sp-3) auto 0;
+  font-family: var(--sys-mono, monospace);
+  font-size: 12px;
+  letter-spacing: .06em;
+  color: #7dd3fc;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ── Resurrección ── */
+.resurrect-note {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+  padding: 8px 12px;
+  border: 1px solid rgb(167 139 250 / .55);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, rgb(139 92 246 / .16), transparent 80%);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: #ddd6fe;
+}
+.resurrect-note[hidden] { display: none; }
+.resurrect-note__icon { font-size: 16px; color: #a78bfa; }
+[data-fx="on"] .resurrect-note__icon { animation: hp-alerta 1.6s ease-in-out infinite; }
+.levelup[data-kind="resurrect"] .levelup__panel {
+  border-color: rgb(139 92 246 / .7);
+  background: linear-gradient(180deg, rgb(139 92 246 / .2), rgb(20 10 40 / .2) 55%), rgb(10 6 22 / .96);
+  box-shadow: 0 0 90px -16px #8b5cf6, inset 0 1px 0 0 rgb(167 139 250 / .4);
+}
+.levelup[data-kind="resurrect"] .levelup__title { color: #c4b5fd; text-shadow: 0 0 26px rgb(139 92 246 / .85); }
+.levelup[data-kind="resurrect"] .levelup__level { color: #ede9fe; }
+.levelup[data-kind="resurrect"] .levelup__rank { border-color: #a78bfa; color: #ddd6fe; white-space: normal; }
+.levelup[data-kind="resurrect"] .levelup__corner--tl,
+.levelup[data-kind="resurrect"] .levelup__corner--br { border-color: #a78bfa; }
+
+/* ── Aura avivada por estados buenos ── */
+.level-badge[data-aura="cyan"] { --aura: #06b6d4; --aura-tip: #a5f3fc; }
+.level-badge[data-aura-boost="on"] .aura {
+  box-shadow: 0 0 18px 3px color-mix(in srgb, var(--aura) 80%, transparent), 0 0 6px 1px rgb(103 232 249 / .6);
+}
+.level-badge[data-aura-boost="on"] .aura span { --aura-tip: #67e8f9; animation-duration: calc(var(--d) * .75); }
+.level-badge[data-aura-boost="on"] .aura::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 1px solid rgb(103 232 249 / .7);
+  opacity: 0;
+  animation: aura-chispa 1.8s ease-out infinite;
+}
+@keyframes aura-chispa {
+  0%   { opacity: .9; transform: scale(.96); }
+  100% { opacity: 0;  transform: scale(1.12); }
+}
+[data-fx="off"] .level-badge .aura::after { display: none; }
+@media (prefers-reduced-motion: reduce) { .level-badge .aura::after { animation: none; opacity: .5; } }
+
+/* ══ 2.18.0 ══════════════════════════════════════════════════ */
+
+/* ── Rango de amenaza en la tarjeta ── */
+.threat-badge {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  padding: 0 4px;
+  border: 1px solid var(--threat, #94a3b8);
+  border-radius: 4px;
+  font-family: var(--sys-mono, monospace);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--threat, #94a3b8);
+  background: var(--card-bg);
+  pointer-events: none;
+}
+.threat-badge[hidden] { display: none; }
+.threat-badge[data-threat="E"] { --threat: #94a3b8; }
+.threat-badge[data-threat="D"] { --threat: #3ddc97; }
+.threat-badge[data-threat="C"] { --threat: #facc15; }
+.threat-badge[data-threat="B"] { --threat: #fb923c; }
+.threat-badge[data-threat="A"] { --threat: #f87171; }
+.threat-badge[data-threat="S"] { --threat: #ff2d55; box-shadow: 0 0 8px rgb(255 45 85 / .6); }
+.habit-card[data-threat] .habit-card__head > .habit-card__name { padding-right: 22px; }
+.levelup[data-kind="threat"] .levelup__title { color: #3ddc97; text-shadow: 0 0 24px rgb(61 220 151 / .7); }
+.levelup[data-kind="threat"] .levelup__panel { box-shadow: 0 0 80px -20px #3ddc97, inset 0 1px 0 0 rgb(61 220 151 / .35); }
+.levelup[data-kind="threat"] .levelup__rank { border-color: #3ddc97; color: #bbf7d0; }
+
+/* ── Ejército de sombras ── */
+.levelup[data-kind="shadow"] .levelup__panel {
+  border-color: rgb(124 58 237 / .75);
+  background:
+    radial-gradient(120% 80% at 50% 120%, rgb(76 29 149 / .55), transparent 60%),
+    linear-gradient(180deg, rgb(17 8 34 / .96), rgb(6 3 14 / .98));
+  box-shadow: 0 0 100px -14px #7c3aed, inset 0 1px 0 0 rgb(167 139 250 / .4);
+}
+.levelup[data-kind="shadow"] .levelup__title { color: #a78bfa; letter-spacing: .2em; text-shadow: 0 0 26px rgb(124 58 237 / .9); }
+.levelup[data-kind="shadow"] .levelup__level { color: #f5f3ff; text-shadow: 0 0 34px rgb(139 92 246 / .9); }
+.levelup[data-kind="shadow"] .levelup__rank { border-color: #8b5cf6; color: #ddd6fe; white-space: normal; }
+.levelup[data-kind="shadow"] .levelup__corner--tl,
+.levelup[data-kind="shadow"] .levelup__corner--br { border-color: #8b5cf6; }
+[data-fx="on"] .levelup[data-kind="shadow"].is-open .levelup__panel { animation: sombra-humo 2.4s ease-in-out infinite alternate; }
+@keyframes sombra-humo {
+  from { box-shadow: 0 0 70px -18px #7c3aed, inset 0 1px 0 0 rgb(167 139 250 / .35); }
+  to   { box-shadow: 0 0 120px -6px #6d28d9, inset 0 1px 0 0 rgb(167 139 250 / .5); }
+}
+
+.shadows { display: grid; gap: 5px; margin: 0 0 var(--sp-4); text-align: left; }
+.shadows[hidden] { display: none; }
+.shadows__title { margin: 0 0 2px; font-family: var(--sys-mono, monospace); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #a78bfa; }
+.shadows__none { margin: 0; font-size: 11.5px; line-height: 1.4; color: #8fa6c2; }
+.shadow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 6px 8px 6px 10px;
+  border: 1px solid rgb(139 92 246 / .45);
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgb(76 29 149 / .3), transparent 85%);
+}
+.shadow__icon { flex: none; width: 24px; font-size: 17px; text-align: center; filter: grayscale(.4) brightness(.8) drop-shadow(0 0 4px #7c3aed); }
+.shadow__txt { display: grid; flex: 1; min-width: 0; }
+.shadow__name { font-family: var(--sys-mono, monospace); font-size: 12.5px; font-weight: 700; letter-spacing: .06em; color: #ede9fe; }
+.shadow__meta { font-size: 11px; color: #a1a1c8; }
+.shadow__input { min-height: 30px; padding: 2px 8px; font-size: 13px; }
+.shadow__edit { flex: none; width: 30px; height: 30px; border-radius: 50%; color: #c4b5fd; }
+.shadow__edit:hover { background: rgb(139 92 246 / .2); }
+.shadow[data-fallen="true"] { border-color: rgb(100 116 139 / .45); background: rgb(30 41 59 / .35); }
+.shadow[data-fallen="true"] .shadow__icon { filter: grayscale(1) brightness(.6); }
+.shadow[data-fallen="true"] .shadow__name { color: #94a3b8; text-decoration: line-through; }

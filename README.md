@@ -3,7 +3,7 @@
 Seguimiento de hábitos en HTML, CSS y JavaScript vanilla. Sin dependencias, sin
 build, sin servidor: los datos viven en el `localStorage` del navegador.
 
-Versión documentada: **2.16.0** · esquema de datos **v22**.
+Versión documentada: **2.18.0** · esquema de datos **v24**.
 
 El sistema de experiencia, niveles, rangos, logros y rachas tiene su propio
 documento con el detalle completo: [`PROGRESION.md`](PROGRESION.md).
@@ -395,6 +395,46 @@ posición real del audio, con 0,15 s de desvanecido (`cutSound()`). En iPhone,
 donde el volumen no se puede tocar, se para sin desvanecido. El archivo no se
 toca.
 
+**Rango de amenaza** (2.18.0). Cada hábito a evitar lleva arriba a la derecha de
+su tarjeta una letra de E a S (☠B) según la parte de los últimos 30 días ya
+cerrados en que te ganó (cayste o te pasaste del máximo): **S** la mitad o más,
+**A** desde el 30 %, **B** desde el 15 %, **C** desde el 7 %, **D** alguna vez y
+**E** ninguna (`St.threatOf()`; hoy no cuenta, así no baila mientras apuntas).
+También en su ficha, con el porcentaje. Cuando la letra **baja**, ventana
+«ENEMIGO DEBILITADO · B → C» (`game.threat` guarda la última de cada uno; la
+primera vez solo se apunta). Interruptor en *Detalles del Sistema*.
+
+**Ejército de sombras** (2.18.0). Un hábito que llega a **30 días de racha** —o
+uno a evitar que lleva 30 días sin ganarte: un enemigo vencido— se extrae como
+sombra: «EXTRACCIÓN DE SOMBRA · ¡Levántate!», en una ventana morada que humea.
+Pasa a tu ejército, en la ventana de estado, donde le pones nombre con ✎
+(Intro guarda, Escape cancela). Su grado sale de la mejor racha: Soldado,
+Caballero (60), Élite (100), Comandante (180) y Mariscal (365). Si la racha se
+rompe (se mira el último día cerrado), la sombra **cae** (gris y tachada) y
+vuelve a **levantarse** al llegar otra vez a 7 días de racha. No dan EXP.
+`game.shadows` (hábito → `{ name, at, fallen }`). Interruptor en *Detalles del
+Sistema*.
+
+**Guía del Sistema** (2.17.0). Pantalla propia (desde el botón *Guía* del
+Sistema, «Cómo funciona todo esto» en la ventana de estado y *Guía del Sistema*
+en Ajustes) con 15 apartados plegables: EXP y nivel, rangos, rachas, HP y MP,
+estados alterados, aura, misión de castigo, resurrección, días en blanco y
+comodines, misiones semanales, hitos y enemigos, rivales, tareas, atributos, y
+logros y objetivos. Cada uno lleva, en cian bajo el título, **cómo vas tú ahora**
+(«◈ 4 días · se vuelve azul en 3 días más», «si el día acabara ahora, mañana:
+Concentración») y dentro la explicación. Vive en `GUIDE` (ui.js).
+
+**Resurrección de racha** (2.17.0). Si pierdes una racha ◈ de 14 días o más, al
+día siguiente: «RACHA PERDIDA · 21 días · Misión de resurrección: 3 días
+perfectos». Mientras dura, una línea morada en Hoy dice cómo vas. Cumplida,
+«¡LEVÁNTATE!»: el día en que cayó queda salvado sin gastar comodín y la racha
+vuelve entera. Un día no perfecto la hace fallar. Interruptor en *Estilo del
+Sistema*. Detalle en PROGRESION.
+
+**Aura avivada** (2.17.0). Con Disciplina o Concentración, el aura arde más
+rápido, con chispas cian y un anillo que late; sin racha de 7 días, un estado
+bueno ya enciende un aura cian.
+
 **Zona de penalización** (2.16.0). Tras la ventana de un castigo —el normal, al
 apuntar fallos en hábitos a evitar, y el mayor—, justo después de la estatua,
 la pantalla entera se vuelve un **desierto rojo**: cielo granate, un sol pálido,
@@ -449,8 +489,11 @@ días de racha · Se romperá a las 00:00 · Faltan 2 misiones». Una vez al dí
 apunta en `game.warnSeen`), al abrir, al volver a la app o con ella abierta (se
 mira cada minuto). Sin efectos, un aviso. Interruptor en *Estilo del Sistema*.
 
-**Saludo del Sistema** (2.15.0). La ventana de misiones diarias empieza con
-«Buenos días, jugador» (6–14 h), «Buenas tardes» (14–21 h) o «Buenas noches».
+**Saludo del Sistema** (2.15.0). «Buenos días, jugador» (6–14 h), «Buenas
+tardes» (14–21 h) o «Buenas noches». Desde la 2.16.1 se escribe en la pantalla
+de arranque, justo debajo de «Sincronizando con el jugador…»; si el arranque no
+sale (apagado, o abriendo desde un atajo), va en la etiqueta de la ventana de
+misiones diarias, como antes.
 
 **Objetivos e hitos como ventanas del Sistema** (2.15.0). Cumplir un objetivo
 abre «OBJETIVO CUMPLIDO» en dorado, con la cifra y el hábito; un hito de un
@@ -970,6 +1013,8 @@ Una sola clave, `habitTracker.v1`:
     "streakWarn": true, "showHud": true, "buffsOn": true,
     // 2.16.0: zona de penalización, aura y rivales (encendidos)
     "punishZone": true, "aura": true, "rivals": true,
+    "resurrect": true,                // 2.17.0: resurrección de racha
+    "threat": true, "shadows": true,  // 2.18.0: amenaza y ejército de sombras
     "backupDays": 14,                 // aviso de copia: 0, 7, 14 o 30 días
     "streakGoal": "2",                // "1" | "2" | "3" | "quarter" | "half"
     "weekStart": 1,                   // fijo en lunes desde la 1.6.5
@@ -1169,6 +1214,16 @@ La 2.16.0 sigue en la v22: añade `game.rivalWeek` (rival → lunes en que ya se
 celebró) y tres ajustes encendidos (`punishZone`, `aura`, `rivals`), que se
 rellenan solos. Si una ventana vieja borrase `rivalWeek`, como mucho se repetiría
 una ventana de rival.
+
+La **2.17.0 sube a la v23**: `game.resurrect` (la misión de resurrección en curso)
+y `res: true` en las marcas de día salvadas por ella, más el ajuste `resurrect`.
+Sin migración. Sube el número para que una ventana vieja no borre una misión en
+marcha.
+
+La **2.18.0 sube a la v24**: `game.threat` (última letra de amenaza de cada
+hábito a evitar) y `game.shadows` (tu ejército, con los nombres que les pones),
+más los ajustes `threat` y `shadows`. Sin migración; sube para que una ventana
+vieja no borre los nombres de tus sombras.
 
 ### Varias ventanas a la vez (2.3.4)
 

@@ -5,7 +5,7 @@ logros y las rachas. El `README.md` lo resume; esto es el detalle, pensado para
 consultarlo cuando haya que tocar la curva, añadir una recompensa o entender por
 qué una racha se ha roto.
 
-Versión documentada: **2.16.0** · esquema de datos **v22**.
+Versión documentada: **2.18.0** · esquema de datos **v24**.
 
 Todas las cuentas viven en `js/stats.js`. Ninguna vista las repite: piden el
 dato y pintan lo que reciben.
@@ -722,6 +722,19 @@ da algo menos. No toca bonos, tareas, misiones ni hitos. Un día en que no se
 abrió la app no tiene estados. Con *Estados alterados* apagado, los días nuevos
 se fijan sin estados (los ya fijados se respetan). `St.pendingToday()` también
 los cuenta, así que «En juego hoy» y la barra HUD salen con ellos.
+
+### Resurrección de racha (2.17.0)
+
+`syncResurrect()` (al abrir, tras cada acción y a medianoche): si ayer se rompió
+una racha ◈ de **14 días o más** (`St.streakBrokenOn(ayer)`), crea
+`game.resurrect = { day, lost, from: hoy, status: 'active' }` y lo anuncia. La
+misión pide **3 días perfectos seguidos** desde `from` (`St.resurrectProgress()`;
+los días sin hábitos no cuentan; uno pasado no perfecto la hace fallar).
+Cumplida, `S.resurrectDay(day)` salva el día roto (`frozen[day]` con
+`skip: true, res: true`): la racha ◈ vuelve entera con los días nuevos encima, y
+la penalización por racha perdida de ese día se devuelve sola, porque el día ya
+no la rompe. No gasta comodín, y quitar esa marca tampoco regala uno (`res`). Si
+el día roto se arregla por otro lado, la misión se cancela. No da EXP.
 
 ### Tareas sueltas (2.14.0)
 
