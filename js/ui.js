@@ -140,6 +140,8 @@ HT.ui = (function () {
       'winList', 'trialNote', 'trialNoteText', 'stTrial', 'threatCard', 'threatList', 'threatCount',
       // 2.20.0: bandeja del Sistema.
       'inboxCard', 'inboxCount', 'inboxFilter', 'inboxList', 'inboxEmpty', 'btnInboxClear', 'inboxDot',
+      // 2.21.0: juramentos, crónica y dificultad.
+      'oathCard', 'oathActive', 'oathChoose', 'oathHistory', 'oathNotes', 'chronCard', 'chronCount', 'chronList', 'setDifficulty', 'difficultyHint',
       'setSndWake', 'setSndWindows', 'setSndStatus', 'setSndLevel', 'setSndHabit', 'setSndPunish', 'punishTag', 'punishTask', 'punishTime', 'btnPunishDone',
       'setPunishOn', 'punishHint', 'setPunishFrom', 'setPunishMins', 'setPunishXp', 'setPunishList', 'dayLock', 'dayLockIcon', 'dayLockTitle', 'dayLockHint', 'btnDayLock',
       'sysLogCard', 'sysLogCount', 'sysLogTotals', 'sysLogSources', 'sysLogList', 'sysLogEmpty', 'btnSysLogMore',
@@ -784,20 +786,37 @@ HT.ui = (function () {
       const anio = U.fromKey(hoy).getFullYear();
       const frag = document.createDocumentFragment();
 
-      log.slice().reverse().forEach(function (entry) {
-        const rank = St.rankForLevel(entry.level);
-        // Un ascenso estrena rango si el nivel anterior pertenecía a otro.
-        const nuevoRango = St.rankForLevel(entry.level - 1).id !== rank.id;
+      /* Desde la 2.21.0 el rango no sale del nivel: cada nivel lleva el rango
+         que de verdad tenías ese día (el último confirmado hasta entonces), y
+         cada rango confirmado es su propia línea con su fecha real. */
+      const rangos = (S.getGame().rankLog || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      const rangoEn = function (fecha) {
+        let r = St.RANKS[0];
+        rangos.forEach(function (x) { if (x.date <= fecha) r = St.rankById(x.rank) || r; });
+        return r;
+      };
+      const filas = log.map(function (e) { return { tipo: 'nivel', date: e.date, level: e.level }; })
+        .concat(rangos.map(function (x) { return { tipo: 'rango', date: x.date, rank: St.rankById(x.rank) }; })
+          .filter(function (x) { return x.rank; }))
+        .sort(function (a, b) {
+          if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+          if (a.tipo !== b.tipo) return a.tipo === 'rango' ? -1 : 1;
+          return (b.level || 0) - (a.level || 0);
+        });
 
-        const item = el('li', { class: 'ascent', 'data-rank': rank.id });
+      filas.forEach(function (entry) {
+        const rank = entry.tipo === 'rango' ? entry.rank : rangoEn(entry.date);
+        const item = el('li', { class: 'ascent' + (entry.tipo === 'rango' ? ' ascent--rank' : ''), 'data-rank': rank.id });
         item.appendChild(el('span', {
           class: 'ascent__letter', 'aria-hidden': 'true', text: rank.letter
         }));
 
         const main = el('div', { class: 'ascent__main' });
-        main.appendChild(el('p', { class: 'ascent__level', text: 'Nivel ' + entry.level }));
-        if (nuevoRango) {
+        if (entry.tipo === 'rango') {
+          main.appendChild(el('p', { class: 'ascent__level', text: 'Rango ' + rank.letter + ' confirmado' }));
           main.appendChild(el('p', { class: 'ascent__rank', text: 'Nuevo rango · ' + rank.name }));
+        } else {
+          main.appendChild(el('p', { class: 'ascent__level', text: 'Nivel ' + entry.level }));
         }
         item.appendChild(main);
 
@@ -1534,6 +1553,7 @@ HT.ui = (function () {
   function renderHud(dateKey, todayKey, info) {
     renderResurrectNote(dateKey, todayKey);
     renderTrialNote(dateKey, todayKey);        // prueba de ascenso (2.19.0)
+    renderOathNotes(dateKey, todayKey);        // juramentos (2.21.0)
     const ver = S.getSettings().showHud && dateKey === todayKey;
     els.hud.hidden = !ver;
     if (!ver) return;
@@ -1661,7 +1681,8 @@ HT.ui = (function () {
     const nota = St.dayGrade(todayKey, day);
 
     els.stLevel.textContent = String(info.level);
-    els.stDays.textContent = daysLabel(St.daysWithSystem(todayKey));
+    const modo = St.modeOf(todayKey);
+    els.stDays.textContent = daysLabel(St.daysWithSystem(todayKey)) + (modo.pen > 1 ? ' · Modo ' + modo.name : '');
     els.stRank.dataset.rank = info.rank.id;
     els.stRankLetter.textContent = info.rank.letter;
     els.stRankName.textContent = info.rank.name;
@@ -2197,6 +2218,12 @@ HT.ui = (function () {
 
   // Lo nuevo de cada versión, para la ventana. Solo hace falta la actual.
   const CHANGELOG = {
+    '2.21.0': [
+      ['📜', 'Juramentos: promete N días de un hábito, con EXP en juego'],
+      ['⬆', 'Evolución de misión: a los 60 días de racha, el hábito puede subir de dificultad'],
+      ['☠', 'Dificultad del Sistema: Normal, Difícil o Pesadilla'],
+      ['📖', 'Crónica del jugador, ascensos fieles a la realidad y hábitos dormidos en las ausencias']
+    ],
     '2.20.0': [
       ['✉', 'Bandeja del Sistema: las últimas 30 ventanas, para releerlas cuando quieras']
     ],
@@ -2843,6 +2870,98 @@ HT.ui = (function () {
     });
   }
 
+  /* ── Juramentos, evolución y crónica (2.21.0) ─────────────── */
+
+  function oathLine(o, todayKey) {
+    const h = S.getHabit(o.h);
+    if (!h) return '';
+    const p = St.oathProgress(o, todayKey);
+    return 'Juramento · ' + h.name + ': ' + p.count + ' de ' + o.days + ' días';
+  }
+
+  function renderOathNotes(dateKey, todayKey) {
+    els.oathNotes.textContent = '';
+    if (dateKey !== todayKey) return;
+    S.getOaths().filter(function (o) { return o.status === 'active'; }).forEach(function (o) {
+      const h = S.getHabit(o.h);
+      if (!h || isHiddenHabit(h)) return;
+      const d = el('div', { class: 'resurrect-note oath-note' });
+      d.appendChild(el('span', { class: 'resurrect-note__icon', 'aria-hidden': 'true', text: '📜' }));
+      d.appendChild(el('span', { text: oathLine(o, todayKey) }));
+      els.oathNotes.appendChild(d);
+    });
+  }
+
+  /** La tarjeta de la ficha: el juramento en curso, jurar uno nuevo y los pasados. */
+  function renderHabitOaths(habit, todayKey) {
+    const todos = S.getOaths().filter(function (o) { return o.h === habit.id; });
+    const activo = todos.filter(function (o) { return o.status === 'active'; })[0];
+    const activas = S.getOaths().filter(function (o) { return o.status === 'active'; }).length;
+    els.oathCard.hidden = habit.archived;
+    els.oathActive.textContent = activo
+      ? '📜 En curso: ' + oathLine(activo, todayKey).replace('Juramento · ' + habit.name + ': ', '') +
+        ' · cumplido +' + St.oathXp(activo.days) + ' EXP, roto −' + St.penaltyFor(Math.round(St.oathXp(activo.days) / 2)) + ' EXP.'
+      : activas >= 3 ? 'Ya tienes 3 juramentos en curso: el máximo.'
+      : 'Jura cumplirlo (o no caer, si es a evitar) un número de días. Cumplido, su EXP; roto, la mitad en contra y la estatua.';
+    els.oathChoose.hidden = !!activo || activas >= 3;
+    U.$$('[data-oath-days]', els.oathChoose).forEach(function (b) {
+      b.textContent = b.dataset.oathDays + ' días · +' + St.oathXp(Number(b.dataset.oathDays));
+    });
+    els.oathHistory.textContent = '';
+    todos.filter(function (o) { return o.status !== 'active'; }).slice(0, 8).forEach(function (o) {
+      els.oathHistory.appendChild(el('li', { class: 'oath-past', 'data-status': o.status,
+        text: (o.status === 'done' ? '✓ Cumplido' : '✕ Roto') + ' · ' + o.days + ' días · ' +
+              U.formatShort(U.fromKey(o.from)) + (o.at ? ' → ' + U.formatShort(U.fromKey(o.at)) : '') +
+              ' · ' + (o.status === 'done' ? '+' : '−') + o.xp + ' EXP' }));
+    });
+  }
+
+  function showOathSworn(habit, days, xp, pen) {
+    if (!motionOk()) { toast('Juramento sellado: ' + days + ' días · ' + habit.name + '.', { icon: '📜' }); return; }
+    openSysWindow({ id: 'oath', kind: 'trial', title: 'Juramento sellado', big: days + ' días',
+      chip: habit.icon + ' ' + habit.name, hint: 'Cumplido: +' + xp + ' EXP. Roto: −' + pen + ' EXP. El Sistema vigila.',
+      duration: 5000, confetti: false });
+  }
+
+  function showOathResult(habit, o, ok, xp) {
+    if (!motionOk()) {
+      toast((ok ? 'Juramento cumplido: +' : 'Juramento roto: −') + xp + ' EXP · ' + habit.name, { icon: '📜', duration: 8000 });
+      return;
+    }
+    openSysWindow(ok
+      ? { id: 'oath', kind: 'goal', title: 'Juramento cumplido', big: '+' + fmtNum.format(xp) + ' EXP',
+          chip: habit.icon + ' ' + habit.name + ' · ' + o.days + ' días', hint: 'Palabra cumplida. Queda grabado en tu crónica.', duration: 5200 }
+      : { id: 'oath', kind: 'punish', statue: true, img: true, title: 'Juramento roto', big: xp ? '−' + fmtNum.format(xp) + ' EXP' : 'Sin EXP que quitar',
+          chip: habit.icon + ' ' + habit.name + ' · ' + o.days + ' días', hint: 'Rompiste tu palabra. El Sistema no olvida.', duration: 5200, confetti: false });
+  }
+
+  function showEvolved(habit, antes, despues) {
+    if (!motionOk()) { toast('La misión evolucionó: ' + habit.name + ' +' + antes + ' → +' + despues + ' EXP.', { icon: '⬆' }); return; }
+    openSysWindow({ id: 'evolve', kind: 'level', glitch: true, title: 'La misión ha evolucionado',
+      big: '+' + antes + ' → +' + despues + ' EXP', chip: habit.icon + ' ' + habit.name,
+      hint: 'Desde mañana vale más. Lo dominado deja de ser un reto.', duration: 5000 });
+  }
+
+  /* La crónica: tus momentos clave, del más nuevo al más viejo. */
+  const CHRON_ICON = { rank: '◆', shadow: '☾', resurrect: '✝', threat: '☠', oath: '📜', evolve: '⬆', record: '◈' };
+  function renderChronicle() {
+    const c = (S.getGame().chronicle || []).slice().reverse();
+    els.chronCount.textContent = String(c.length);
+    els.chronList.textContent = '';
+    if (!c.length) {
+      els.chronList.appendChild(el('li', { class: 'chron chron--empty', text: 'Aún no hay momentos clave: rangos confirmados, sombras, resurrecciones, juramentos y récords de racha aparecerán aquí.' }));
+      return;
+    }
+    c.forEach(function (e) {
+      const li = el('li', { class: 'chron', 'data-k': e.k });
+      li.appendChild(el('span', { class: 'chron__icon', 'aria-hidden': 'true', text: CHRON_ICON[e.k] || '◈' }));
+      li.appendChild(el('span', { class: 'chron__text', text: e.t }));
+      li.appendChild(el('time', { class: 'chron__date', datetime: e.d, text: U.formatShort(U.fromKey(e.d)) +
+        (U.fromKey(e.d).getFullYear() !== new Date().getFullYear() ? ' ' + U.fromKey(e.d).getFullYear() : '') }));
+      els.chronList.appendChild(li);
+    });
+  }
+
   /* ── Bandeja del Sistema (2.20.0) ─────────────────────────
      Las últimas 30 ventanas, para releerlas. Van aparte de tus datos (una
      clave propia del navegador, como las misiones diarias): no engordan la
@@ -2987,6 +3106,10 @@ HT.ui = (function () {
         demo: { kind: 'rival', title: 'Rival superado', big: 'Tú hace 3 meses', chip: '520 vs 410 EXP · 7 días', hint: 'Ejemplo.' } },
       { id: 'shadow', name: 'Ejército de sombras', desc: 'Extracción de una sombra o una que se levanta.',
         demo: { kind: 'shadow', glitch: true, title: 'Extracción de sombra', big: '¡Levántate!', chip: '🧘 Meditar', hint: 'Ejemplo.' } },
+      { id: 'oath', name: 'Juramentos', desc: 'Al jurar, cumplir o romper un juramento.',
+        demo: { kind: 'goal', title: 'Juramento cumplido', big: '+150 EXP', chip: '📱 Redes · 21 días', hint: 'Ejemplo.' } },
+      { id: 'evolve', name: 'Evolución de misión', desc: 'Un hábito de 60 días sube de dificultad.',
+        demo: { kind: 'level', glitch: true, title: 'La misión ha evolucionado', big: '+25 → +40 EXP', chip: '📖 Lectura', hint: 'Ejemplo.' } },
       { id: 'threat', name: 'Enemigo debilitado', desc: 'Baja el rango de amenaza de un hábito a evitar.',
         demo: { kind: 'threat', title: 'Enemigo debilitado', big: 'B → C', chip: '🍔 Gula', hint: 'Ejemplo.' } }
     ] },
@@ -3231,7 +3354,8 @@ HT.ui = (function () {
       },
       body: [
         'Una ausencia (Histórico → Ausencias) congela los días que elijas: el Sistema duerme. Desde la 2.19.0 se pausan todos los hábitos, también los de evitar, que antes se cumplían solos y seguían sumando hitos, enemigos y racha.',
-        'Esos días nada suma ni resta: ni EXP, ni bonos, ni estados, ni castigos, ni días en blanco. Las rachas no suben ni se rompen: se quedan donde estaban. Tampoco cuentan para la prueba de ascenso ni para la resurrección.'
+        'Esos días nada suma ni resta: ni EXP, ni bonos, ni estados, ni castigos, ni días en blanco. Las rachas no suben ni se rompen: se quedan donde estaban. Tampoco cuentan para la prueba de ascenso ni para la resurrección.',
+        'Desde la 2.21.0 los hábitos siguen «dormidos»: en Hoy salen aparte y puedes apuntarlos para tu histórico, y en los calendarios se ve lo apuntado (borde discontinuo), sin que cuente para nada.'
       ] },
     { icon: '⬜', title: 'Días en blanco y comodines',
       status: function () {
@@ -3264,6 +3388,42 @@ HT.ui = (function () {
         'Rango de amenaza: cada hábito a evitar lleva arriba a la derecha de su tarjeta una letra de E a S (☠B) según los días de los últimos 30 ya cerrados en que te ganó: S la mitad o más, A desde el 30 %, B desde el 15 %, C desde el 7 %, D si alguna vez y E si ninguna. Cuando baja, ventana «Enemigo debilitado».',
         'Los hábitos a evitar dan EXP por aguantar: 7 días sin caer +50, 30 días +100, 100 días +200 y, desde ahí, +50 cada 30 días. Se cobran sobre tu mejor racha, así que una recaída no te quita lo ganado.',
         'Cada día ya cerrado sin caer (o sin pasarte del máximo) es un enemigo derrotado. El total está en la ventana de estado y el de cada hábito, en su ficha.'
+      ] },
+    { icon: '📜', title: 'Juramentos',
+      status: function (t) {
+        const a = S.getOaths().filter(function (o) { return o.status === 'active'; });
+        return a.length ? a.map(function (o) { return oathLine(o, t); }).join(' · ') : 'Ningún juramento en curso. Se jura desde la ficha de un hábito.';
+      },
+      body: [
+        'Desde la ficha de un hábito juras cumplirlo (o no caer, si es a evitar) 7, 14, 21, 30 o 60 días seguidos, desde hoy. Los días que no toca o de ausencia no cuentan ni lo rompen.',
+        'Cumplido: +50, +100, +150, +250 o +500 EXP y queda en tu crónica. Roto (un día cerrado sin cumplir): la mitad en contra, con la dificultad, y la estatua. Como mucho 3 a la vez y uno por hábito.'
+      ] },
+    { icon: '⬆', title: 'Evolución de misión',
+      status: function (t) {
+        const c = S.getHabits().filter(function (h) { return !St.isAvoid(h); })
+          .map(function (h) { return { h: h, r: St.currentStreak(h, t) }; }).sort(function (a, b) { return b.r - a.r; })[0];
+        return c ? 'Tu racha más larga: ' + c.h.name + ', ' + dd(c.r) + (c.r < 60 ? ' · a ' + dd(60 - c.r) + ' de poder evolucionar.' : '.') : '—';
+      },
+      body: [
+        'Cuando un hábito llega a 60 días de racha (rango S), el Sistema te propone que evolucione: subirle la dificultad desde mañana (Normal +25 → Difícil +40 → Muy difícil +50 EXP). Lo aceptas o no; se vuelve a ofrecer cada 60 días más.',
+        'La meta (páginas, minutos) no cambia: cambiarla se aplicaría también a los días pasados y borraría la propia racha. Si quieres más meta, edítala tú en el hábito.'
+      ] },
+    { icon: '☠', title: 'Dificultad del Sistema',
+      status: function (t) {
+        const hoy = St.modeOf(t), elegido = St.MODES[S.getSettings().difficulty];
+        return 'Hoy: ' + hoy.name + (elegido !== hoy ? ' · desde mañana: ' + elegido.name : '') + '.';
+      },
+      body: [
+        'En Estilo del Sistema eliges cómo de duro es: Normal (como siempre), Difícil (penalizaciones y castigos ×1,5, bonos de día bueno y perfecto ×1,25) o Pesadilla (×2 y ×1,5, sin comodines y la estatua al perder una racha).',
+        'Se cambia una vez por semana y vale desde el día siguiente: cada día lleva su dificultad fijada, así desmarcar siempre devuelve lo mismo.'
+      ] },
+    { icon: '📖', title: 'Crónica del jugador',
+      status: function () {
+        const c = S.getGame().chronicle || [];
+        return c.length ? c.length + ' momentos · el último: ' + c[c.length - 1].t + '.' : 'Vacía todavía.';
+      },
+      body: [
+        'En el Sistema, tu historia: cada rango confirmado (con su fecha real), sombras extraídas, resurrecciones, enemigos debilitados, juramentos, evoluciones y récords de racha (7, 14, 30, 60, 100… días). No se borra como la bandeja: guarda hasta 150 momentos.'
       ] },
     { icon: '☾', title: 'Ejército de sombras',
       status: function (t) {
@@ -3421,6 +3581,8 @@ HT.ui = (function () {
     openSysWindow({
       kind: 'penalty',
       id: 'streakloss',
+      // Pesadilla (2.21.0): la estatua también al perder una racha.
+      statue: !manual && St.modeIdOf(U.todayKey()) === 'pesadilla',
       title: titulo,
       big: xp ? '−' + fmtNum.format(xp) + ' EXP' : 'Sin EXP que quitar',
       chip: manual ? 'Racha ◈ perdida' : 'Racha ◈ de ' + lost + ' días · ' + U.formatShort(U.fromKey(dateKey)),
@@ -4591,16 +4753,39 @@ HT.ui = (function () {
 
     if (hechos.length) frag.appendChild(doneDrawer(hechos, dateKey));
 
+    // Dormidos (2.21.0): un día de ausencia, los hábitos que tocaban se
+    // pueden apuntar igual para tu histórico, pero no cuentan para nada.
+    const dormidos = S.isAbsentDay(dateKey)
+      ? visibleHabits(S.getHabits().filter(function (h) { return S.isAsleepOn(h, dateKey); })) : [];
+    if (dormidos.length) {
+      const sec = el('section', { class: 'cat-group cat-group--asleep', 'aria-labelledby': 'catAsleep' });
+      const head = el('div', { class: 'cat-group__head' });
+      head.appendChild(el('span', { class: 'cat-group__icon', 'aria-hidden': 'true', text: '💤' }));
+      head.appendChild(el('h2', { class: 'cat-group__name', id: 'catAsleep', text: 'Dormidos · ausencia' }));
+      head.appendChild(el('span', { class: 'cat-group__count', text: 'no cuentan' }));
+      sec.appendChild(head);
+      sec.appendChild(el('p', { class: 'asleep-hint', text: 'Puedes apuntarlos para tu histórico: no dan EXP ni cuentan para rachas, bonos ni castigos.' }));
+      const list = el('ul', { class: 'habit-list' });
+      dormidos.forEach(function (habit) {
+        const card = buildCard(habit, dateKey);
+        card.classList.add('is-asleep');
+        cardIndex[habit.id] = card;
+        list.appendChild(card);
+      });
+      sec.appendChild(list);
+      frag.appendChild(sec);
+    }
+
     els.habitList.textContent = '';
     els.habitList.appendChild(frag);
     renderPausedNote();
 
     // Dos vacíos distintos: "aún no tienes hábitos" y "ese día no toca ninguno".
     const hasAny = S.getHabits().length > 0;
-    els.habitList.hidden = habits.length === 0;
-    els.emptyToday.hidden = habits.length > 0;
+    els.habitList.hidden = habits.length === 0 && !dormidos.length;
+    els.emptyToday.hidden = habits.length > 0 || dormidos.length > 0;
 
-    if (!habits.length) {
+    if (!habits.length && !dormidos.length) {
       $('.empty-state__title', els.emptyToday).textContent =
         hasAny ? 'Día libre' : 'Sin hábitos todavía';
       $('.empty-state__text', els.emptyToday).textContent = hasAny
@@ -5324,10 +5509,13 @@ HT.ui = (function () {
     syncDayNote();
 
     const yaSalvado = !!(mark && mark.skip);
+    // Pesadilla (2.21.0): sin comodines. Lo ya salvado se respeta.
+    const pesadilla = St.modeIdOf(U.todayKey()) === 'pesadilla';
     els.daySkip.checked = yaSalvado;
-    els.daySkip.disabled = !yaSalvado && freezes <= 0;
+    els.daySkip.disabled = (!yaSalvado && freezes <= 0) || (pesadilla && !yaSalvado);
     els.daySkipHint.textContent = yaSalvado
       ? 'Al quitarlo recuperas el comodín.'
+      : pesadilla ? 'Modo Pesadilla: sin comodines.'
       : freezes > 0
         ? 'Te quedan ' + freezes + (freezes === 1 ? ' comodín' : ' comodines') + '.'
         : 'Sin comodines. Recuperas uno cada semana, hasta 4.';
@@ -5656,6 +5844,7 @@ HT.ui = (function () {
     renderStreakList(dateKey);
     renderThreatPanel(dateKey);                // panel de amenazas (2.19.0)
     renderInbox();                             // bandeja del Sistema (2.20.0)
+    renderChronicle();                         // crónica del jugador (2.21.0)
     renderAvoidList(dateKey);
     renderAchievements();
   }
@@ -5819,11 +6008,14 @@ HT.ui = (function () {
 
   const CELL_LABEL = {
     done: 'cumplido', pending: 'pendiente', missed: 'sin cumplir',
-    frozen: 'día congelado', future: 'aún por llegar', off: 'no toca'
+    frozen: 'día congelado', future: 'aún por llegar', off: 'no toca',
+    asleep: 'dormido (ausencia, no cuenta)'
   };
 
   /** El glifo de cada celda. Lo pinta el CSS desde data-mark. */
-  function WEEK_MARK(state, parcial) {
+  function WEEK_MARK(state, parcial, ratio) {
+    // Dormido (2.21.0): lo apuntado se ve (✓ o •); sin apuntar, «z».
+    if (state === 'asleep') return ratio >= 1 ? '✓' : parcial ? '•' : 'z';
     if (state === 'done') return '✓';
     if (state === 'frozen') return '❄';
     if (state === 'marked') return '·';
@@ -5933,7 +6125,7 @@ HT.ui = (function () {
           'data-level': String(cell.level),
           'data-date': cell.key,
           'data-partial': parcial ? 'true' : null,
-          'data-mark': WEEK_MARK(cell.state, parcial),
+          'data-mark': WEEK_MARK(cell.state, parcial, cell.ratio),
           title: detail,
           'aria-label': detail
         });
@@ -6677,6 +6869,7 @@ HT.ui = (function () {
 
     renderHabitAttrs(habit, todayKey);
     renderHabitTime(habit);
+    renderHabitOaths(habit, todayKey);
     renderHabitGoals(habit);
     renderHabitSums(habit, todayKey, weekStart);
     renderHabitHeatmap(habit, monthDate, weekStart, todayKey);
@@ -7001,12 +7194,19 @@ HT.ui = (function () {
     cells.forEach(function (key) {
       if (!key) { frag.appendChild(heatCell(null)); return; }
 
-      const level = St.habitDayLevel(habit, key);
+      let level = St.habitDayLevel(habit, key);
       const date = U.formatShort(U.fromKey(key));
       const value = S.getLog(habit.id, key);
       let label;
+      // Dormido (2.21.0): día de ausencia en que tocaba. Se ve lo apuntado.
+      const dormido = level === null && S.isAsleepOn(habit, key);
+      if (dormido) level = St.levelFromRatio(St.progressOf(habit, value));
 
-      if (level === null) {
+      if (dormido) {
+        label = date + ': dormido (ausencia, no cuenta) · ' +
+          (value === null ? 'sin apuntar' : St.isComplete(habit, value) ? (St.isAvoid(habit) ? 'sin caer' : 'cumplido')
+            : habit.type === 'quantity' ? (Number(value) || 0) + ' de ' + habit.target.amount + ' ' + habit.target.unit : 'sin cumplir');
+      } else if (level === null) {
         label = date + ': no tocaba';
       } else if (habit.type === 'quantity') {
         // El valor exacto del día, que hasta ahora solo se veía volviendo a
@@ -7020,9 +7220,11 @@ HT.ui = (function () {
         label = date + ': ' + (St.isComplete(habit, value) ? 'cumplido' : 'sin cumplir');
       }
 
-      frag.appendChild(heatCell(key, level, label, {
+      const celda = heatCell(key, level, label, {
         isToday: key === todayKey, frozen: S.isFrozen(key), future: key > todayKey
-      }));
+      });
+      if (dormido) celda.dataset.asleep = 'true';
+      frag.appendChild(celda);
     });
 
     els.habitHeatmap.textContent = '';
@@ -7060,6 +7262,11 @@ HT.ui = (function () {
     els.setResurrect.setAttribute('aria-checked', s.resurrect ? 'true' : 'false');
     els.setThreat.setAttribute('aria-checked', s.threat ? 'true' : 'false');
     renderWinList(s);                                       // ventanas a la carta (2.19.0)
+    els.setDifficulty.value = s.difficulty;                 // dificultad (2.21.0)
+    const hoyModo = St.modeIdOf(U.todayKey());
+    els.difficultyHint.textContent = 'Normal: como siempre. Difícil: penalizaciones y castigos ×1,5, bonos del día ×1,25. Pesadilla: ×2 y ×1,5, sin comodines y la estatua al perder rachas. ' +
+      (hoyModo !== s.difficulty ? 'Hoy sigue en ' + St.MODES[hoyModo].name + ': el cambio vale desde mañana. ' : '') +
+      (S.getGame().modeWeek === S.weekKeyOf(U.todayKey()) ? 'Ya la has cambiado esta semana.' : 'Se puede cambiar una vez por semana.');
     els.setShadows.setAttribute('aria-checked', s.shadows ? 'true' : 'false');
     els.setAccentTheme.value = s.accentTheme;
     U.$$('[data-theme-tab]', els.themeTabs).forEach(function (b) {
@@ -7159,6 +7366,7 @@ HT.ui = (function () {
       if (s.sysBg) on.push('fondo vivo');
       if (s.sysScan) on.push('transición');
       if (s.rankAccent) on.push('color del rango');
+      if (s.difficulty !== 'normal') on.push('modo ' + St.MODES[s.difficulty].name);
       if (s.buffsOn) on.push('estados');
       if (s.streakWarn) on.push('aviso de racha');
       if (s.resurrect) on.push('resurrección');
@@ -8562,6 +8770,7 @@ HT.ui = (function () {
     showTrialStart: showTrialStart, showTrialPassed: showTrialPassed, showTrialFailed: showTrialFailed,
     showSystemFix: showSystemFix, demoWindow: demoWindow,
     renderInbox: renderInbox, replayInbox: replayInbox, setInboxFilter: setInboxFilter,
+    showOathSworn: showOathSworn, showOathResult: showOathResult, showEvolved: showEvolved,
     markInboxRead: markInboxRead, clearInbox: clearInbox, syncInboxDot: syncInboxDot,
     renderAttributes: renderAttributes, renderHabitView: renderHabitView,
     renderSettings: renderSettings, renderPersist: renderPersist, applyAccent: applyAccent, applyControls: applyControls,

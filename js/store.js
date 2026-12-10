@@ -11,7 +11,7 @@ HT.store = (function () {
 
   const KEY = 'habitTracker.v1';
   const BACKUP_KEY = 'habitTracker.corrupt-backup';
-  const VERSION = 25;
+  const VERSION = 26;
   const SLOTS = ['morning', 'afternoon', 'night'];
   const MAX_NAME = 40;
   /* Las notas ya no se cortan a 500: desde la 1.7.0 tienen sección propia y
@@ -67,6 +67,9 @@ HT.store = (function () {
   const MAX_BUFF_DAYS = 90;
   // Rivales (2.16.0): tú hace 30 días, 3 meses, 6 y 9.
   const RIVAL_DAYS = ['30', '90', '180', '270'];
+  // 2.21.0: dificultades y duraciones de juramento posibles.
+  const DIFFICULTIES = ['normal', 'dificil', 'pesadilla'];
+  const OATH_DAYS = [7, 14, 21, 30, 60];
 
   /* Hora de cumplimiento (2.14.0): minuto del día en que se marcó cumplido,
      por hábito y día. Se guardan los últimos 120 días de cada uno. */
@@ -242,6 +245,8 @@ HT.store = (function () {
         threat: true, shadows: true,
         // 2.19.0: ventanas del Sistema apagadas (ids).
         winOff: [],
+        // 2.21.0: dificultad del Sistema (normal | dificil | pesadilla).
+        difficulty: 'normal',
         hideWeight: false, hideAvoid: false, hideNotes: false,
         blankPenalty: true,
         weightGoal: null
@@ -272,7 +277,8 @@ HT.store = (function () {
         missionPaid: {}, penalties: {}, penaltyFrom: today, attrBest: {},
         streakPenalties: {}, streakPenaltyFrom: today,
         dayBuffs: {}, warnSeen: null, rivalWeek: {}, resurrect: null, threat: {}, shadows: {},
-        rankEarned: 'e', rankTrial: null, absenceFixPending: false
+        rankEarned: 'e', rankTrial: null, absenceFixPending: false,
+        rankLog: [], oaths: {}, chronicle: [], evolveSeen: {}, modeWeek: null
       }
     };
   }
@@ -869,6 +875,57 @@ HT.store = (function () {
     };
   }
 
+  /** [{ rank, date }]: cada rango confirmado y cuándo, sin repetir. */
+  function cleanRankLog(raw) {
+    if (!Array.isArray(raw)) return [];
+    const vistos = {};
+    return raw.filter(function (e) {
+      if (!isObj(e) || typeof e.rank !== 'string' || !/^[a-z-]{1,10}$/.test(e.rank) || !U.isValidKey(e.date) || vistos[e.rank]) return false;
+      vistos[e.rank] = true;
+      return true;
+    }).map(function (e) { return { rank: e.rank, date: e.date }; }).slice(-20);
+  }
+
+  /** Juramentos: id → { h, days, from, status, xp, at }. Los 40 más nuevos. */
+  function cleanOaths(raw, byId) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    Object.keys(raw).filter(function (id) { return /^o_[\w-]{1,30}$/.test(id) && isObj(raw[id]); })
+      .map(function (id) { return { id: id, o: raw[id] }; })
+      .filter(function (x) { return byId[x.o.h] && OATH_DAYS.indexOf(Number(x.o.days)) >= 0 && U.isValidKey(x.o.from); })
+      .sort(function (a, b) { return a.o.from < b.o.from ? 1 : -1; })
+      .slice(0, 40)
+      .forEach(function (x) {
+        out[x.id] = {
+          h: x.o.h, days: Number(x.o.days), from: x.o.from,
+          status: ['active', 'done', 'broken'].indexOf(x.o.status) >= 0 ? x.o.status : 'active',
+          xp: Math.max(0, Math.round(Number(x.o.xp) || 0)),
+          at: U.isValidKey(x.o.at) ? x.o.at : null
+        };
+      });
+    return out;
+  }
+
+  /** Crónica: [{ d, k, t }], de la más vieja a la más nueva, como mucho 150. */
+  function cleanChronicle(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(function (e) { return isObj(e) && U.isValidKey(e.d) && typeof e.t === 'string' && e.t; })
+      .map(function (e) { return { d: e.d, k: typeof e.k === 'string' ? e.k.slice(0, 12) : 'misc', t: e.t.slice(0, 140) }; })
+      .sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; })
+      .slice(-150);
+  }
+
+  /** Evoluciones ofrecidas: hábito → racha (múltiplo de 60) en que se ofreció. */
+  function cleanEvolveSeen(raw, byId) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    Object.keys(raw).forEach(function (id) {
+      const n = Math.floor(Number(raw[id]));
+      if (byId[id] && n > 0) out[id] = n;
+    });
+    return out;
+  }
+
   /** Ids de ventanas del Sistema apagadas: cortos, sin repetir. */
   function cleanWinOff(list) {
     if (!Array.isArray(list)) return [];
@@ -930,7 +987,9 @@ HT.store = (function () {
         ids: (Array.isArray(d.ids) ? d.ids : [])
           .filter(function (id) { return typeof id === 'string' && /^[a-z]{3,20}$/.test(id); })
           .slice(0, 8),
-        pct: U.clamp(Math.round(Number(d.pct) || 0), -50, 50)
+        pct: U.clamp(Math.round(Number(d.pct) || 0), -50, 50),
+        // Dificultad de ese día (2.21.0): se fija con los estados.
+        mode: DIFFICULTIES.indexOf(d.mode) >= 0 ? d.mode : 'normal'
       };
     });
     return out;
@@ -1112,6 +1171,7 @@ HT.store = (function () {
         threat: s.threat !== false,
         shadows: s.shadows !== false,
         winOff: cleanWinOff(s.winOff),
+        difficulty: DIFFICULTIES.indexOf(s.difficulty) >= 0 ? s.difficulty : 'normal',
         showNotes: s.showNotes !== false,
         showFreeze: s.showFreeze !== false,
         showWeight: s.showWeight !== false,
@@ -1237,7 +1297,15 @@ HT.store = (function () {
         rankEarned: typeof g.rankEarned === 'string' && /^[a-z-]{1,10}$/.test(g.rankEarned) ? g.rankEarned : null,
         rankTrial: cleanRankTrial(g.rankTrial),
         // Reajuste único de la ausencia en curso al actualizar a la 2.19.0.
-        absenceFixPending: g.absenceFixPending === true
+        absenceFixPending: g.absenceFixPending === true,
+        // 2.21.0. Rangos confirmados con su fecha (null = por rellenar desde
+        // el registro de niveles: lo hace app.js), juramentos, crónica,
+        // evoluciones ofrecidas y la semana en que se cambió la dificultad.
+        rankLog: g.rankLog === null || g.rankLog === undefined ? null : cleanRankLog(g.rankLog),
+        oaths: cleanOaths(g.oaths, byId),
+        chronicle: g.chronicle === null || g.chronicle === undefined ? null : cleanChronicle(g.chronicle),
+        evolveSeen: cleanEvolveSeen(g.evolveSeen, byId),
+        modeWeek: U.isValidKey(g.modeWeek) ? g.modeWeek : null
       }
     };
   }
@@ -1400,6 +1468,8 @@ HT.store = (function () {
     // v25 (2.19.0): la ausencia en curso se reajusta una vez (lo hace app.js)
     // y el rango se revisa para la prueba de ascenso (rankEarned null).
     if (incoming < 25) { state.game.absenceFixPending = true; state.game.rankEarned = null; }
+    // v26 (2.21.0): historial de rangos y crónica se rellenan desde lo que hay.
+    if (incoming < 26) { state.game.rankLog = null; state.game.chronicle = null; }
   }
 
   /** La primera línea del registro: cuánta EXP había al empezar. */
@@ -2422,6 +2492,7 @@ HT.store = (function () {
       threat: next.threat !== false,
       shadows: next.shadows !== false,
       winOff: cleanWinOff(next.winOff),
+      difficulty: DIFFICULTIES.indexOf(next.difficulty) >= 0 ? next.difficulty : 'normal',
       showNotes: next.showNotes !== false,
       showFreeze: next.showFreeze !== false,
       showWeight: next.showWeight !== false,
@@ -2833,11 +2904,11 @@ HT.store = (function () {
     return state.game.dayBuffs[dateKey] || null;
   }
 
-  /** Fija los estados de un día. Solo una vez: si ya están, no se tocan. */
-  function setDayBuff(dateKey, ids, pct) {
+  /** Fija los estados (y la dificultad) de un día. Solo una vez. */
+  function setDayBuff(dateKey, ids, pct, mode) {
     if (!U.isValidKey(dateKey) || state.game.dayBuffs[dateKey]) return false;
     state.game.dayBuffs = cleanDayBuffs(Object.assign({}, state.game.dayBuffs, {
-      [dateKey]: { ids: ids, pct: pct }
+      [dateKey]: { ids: ids, pct: pct, mode: mode }
     }));
     save();
     emit('game:buffs');
@@ -2848,6 +2919,96 @@ HT.store = (function () {
   function setRivalWeek(map) {
     state.game.rivalWeek = cleanRivalWeek(Object.assign({}, state.game.rivalWeek, map));
     save();
+  }
+
+  /* ── 2.21.0: historial real, juramentos, crónica, evolución ── */
+
+  /** Quita del registro de ascensos los niveles por encima del actual (si bajas, no cuentan). */
+  function trimLevelLog(level) {
+    const antes = state.game.levelLog.length;
+    state.game.levelLog = state.game.levelLog.filter(function (e) { return e.level <= level; });
+    if (state.game.levelLog.length !== antes) save();
+  }
+
+  function setRankLog(list) {
+    state.game.rankLog = cleanRankLog(list);
+    save();
+  }
+
+  function addRankLog(rank, dateKey) {
+    const log = (state.game.rankLog || []).filter(function (e) { return e.rank !== rank; });
+    log.push({ rank: rank, date: dateKey });
+    state.game.rankLog = cleanRankLog(log);
+    save();
+  }
+
+  /** Quita del historial de rangos los que ya no se tienen (el nivel bajó). */
+  function trimRankLog(validos) {
+    if (!state.game.rankLog) return;
+    const antes = state.game.rankLog.length;
+    state.game.rankLog = state.game.rankLog.filter(function (e) { return validos.indexOf(e.rank) >= 0; });
+    if (state.game.rankLog.length !== antes) save();
+  }
+
+  function addChronicle(k, text, dateKey) {
+    const c = (state.game.chronicle || []).slice();
+    c.push({ d: U.isValidKey(dateKey) ? dateKey : U.todayKey(), k: k, t: text });
+    state.game.chronicle = cleanChronicle(c);
+    save();
+  }
+
+  function setChronicle(list) {
+    state.game.chronicle = cleanChronicle(list);
+    save();
+  }
+
+  function getOaths() {
+    return Object.keys(state.game.oaths).map(function (id) { return Object.assign({ id: id }, state.game.oaths[id]); })
+      .sort(function (a, b) { return a.from < b.from ? 1 : -1; });
+  }
+
+  function addOath(habitId, days) {
+    if (!getHabit(habitId) || OATH_DAYS.indexOf(days) < 0) return null;
+    const activas = getOaths().filter(function (o) { return o.status === 'active'; });
+    if (activas.length >= 3 || activas.some(function (o) { return o.h === habitId; })) return null;
+    const id = 'o_' + Date.now().toString(36);
+    state.game.oaths = cleanOaths(Object.assign({}, state.game.oaths, {
+      [id]: { h: habitId, days: days, from: U.todayKey(), status: 'active', xp: 0, at: null }
+    }), habitIndex());
+    commit('game:oath');
+    return id;
+  }
+
+  function setOathStatus(id, status, xp) {
+    const o = state.game.oaths[id];
+    if (!o) return;
+    o.status = status;
+    o.xp = Math.max(0, Math.round(Number(xp) || 0));
+    o.at = U.todayKey();
+    commit('game:oath');
+  }
+
+  function setEvolveSeen(habitId, n) {
+    state.game.evolveSeen = cleanEvolveSeen(Object.assign({}, state.game.evolveSeen, { [habitId]: n }), habitIndex());
+    save();
+  }
+
+  function setModeWeek(weekKey) {
+    state.game.modeWeek = U.isValidKey(weekKey) ? weekKey : null;
+    save();
+  }
+
+  /**
+   * ¿Dormido ese día? Un día de ausencia en que el hábito habría tocado (por
+   * sus días y su fecha de creación, y sin una pausa suya aparte). No cuenta
+   * para nada, pero lo apuntado se sigue viendo en el histórico.
+   */
+  function isAsleepOn(habit, dateKey) {
+    if (!habit || !isAbsentDay(dateKey) || habit.createdAt > dateKey) return false;
+    if (activeDaysFor(habit, dateKey).indexOf(U.fromKey(dateKey).getDay()) < 0) return false;
+    return !(habit.pauses || []).some(function (p) {
+      return !p.trip && dateKey >= p.from && (p.to === null || dateKey < p.to);
+    });
   }
 
   /* ── Prueba de ascenso y reajuste de ausencia (2.19.0) ────── */
@@ -2994,6 +3155,10 @@ HT.store = (function () {
     getDayBuff: getDayBuff, setDayBuff: setDayBuff, setWarnSeen: setWarnSeen, setRivalWeek: setRivalWeek,
     setResurrect: setResurrect, resurrectDay: resurrectDay, setThreat: setThreat, setShadow: setShadow,
     setRankEarned: setRankEarned, setRankTrial: setRankTrial, clearAbsenceFix: clearAbsenceFix,
+    trimLevelLog: trimLevelLog, setRankLog: setRankLog, addRankLog: addRankLog, trimRankLog: trimRankLog,
+    addChronicle: addChronicle, setChronicle: setChronicle, getOaths: getOaths, addOath: addOath,
+    setOathStatus: setOathStatus, setEvolveSeen: setEvolveSeen, setModeWeek: setModeWeek, isAsleepOn: isAsleepOn,
+    OATH_DAYS: OATH_DAYS,
     isAbsentDay: isAbsentDay, getTrips: getTrips, setAbsenceFreeze: setAbsenceFreeze,
     THEME_TABS: THEME_TABS,
     clearStreakPenalty: clearStreakPenalty,

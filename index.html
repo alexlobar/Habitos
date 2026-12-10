@@ -3,7 +3,7 @@
      permite detectar que el navegador está sirviendo un index.html de una
      versión y unos .js de otra: esa mezcla dejaba la app pintada pero sin
      un solo botón que respondiera. -->
-<html lang="es" data-theme="dark" data-build="2.20.0">
+<html lang="es" data-theme="dark" data-build="2.21.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -174,6 +174,9 @@
           <span class="resurrect-note__icon" aria-hidden="true">⚔</span>
           <span id="trialNoteText">—</span>
         </div>
+
+        <!-- Juramentos en curso (2.21.0). -->
+        <div id="oathNotes"></div>
 
         <!-- Barra HUD (2.15.0): nivel, rango, racha, mejor atributo, estados
              del día y la EXP de hoy. Solo mirando hoy. -->
@@ -856,6 +859,17 @@
             </div>
           </details>
 
+          <!-- Crónica del jugador (2.21.0): tus momentos clave, con su fecha. -->
+          <details class="card fold" id="chronCard" data-fold="chronicle">
+            <summary class="fold__head">
+              <h2 class="fold__title">Crónica del jugador</h2>
+              <span class="fold__count" id="chronCount">0</span>
+            </summary>
+            <div class="fold__body">
+              <ol class="chron-list" id="chronList"></ol>
+            </div>
+          </details>
+
           <!-- Registro del Sistema (2.10.0): toda la EXP que entra y sale,
                con su motivo, y los ascensos, logros y objetivos. -->
           <details class="card fold syslog" id="sysLogCard" data-fold="syslog">
@@ -1024,6 +1038,20 @@
           <p class="card__text card__text--tight" id="hTimeText">—</p>
           <div class="htime" id="hTimeBars" role="img"></div>
           <div class="htime__axis" aria-hidden="true"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>24 h</span></div>
+        </article>
+
+        <!-- Juramentos (2.21.0): una promesa de N días con EXP en juego. -->
+        <article class="card" id="oathCard" aria-labelledby="oathTitle">
+          <header class="card__head"><h2 class="card__title" id="oathTitle">Juramentos</h2></header>
+          <p class="card__text card__text--tight" id="oathActive">—</p>
+          <div class="theme-tabs oath-choose" id="oathChoose" role="group" aria-label="Jurar durante">
+            <button type="button" class="theme-tab" data-oath-days="7">7 días</button>
+            <button type="button" class="theme-tab" data-oath-days="14">14 días</button>
+            <button type="button" class="theme-tab" data-oath-days="21">21 días</button>
+            <button type="button" class="theme-tab" data-oath-days="30">30 días</button>
+            <button type="button" class="theme-tab" data-oath-days="60">60 días</button>
+          </div>
+          <ul class="oath-history" id="oathHistory"></ul>
         </article>
 
         <!-- Sus objetivos a largo plazo (2.8.0). -->
@@ -1198,6 +1226,18 @@
             <button type="button" class="fold__pin" data-pin="set-system" aria-pressed="false" aria-label="Fijar arriba: Estilo del Sistema" title="Fijar arriba">📌</button>
           </summary>
           <div class="fold__body">
+          <!-- Dificultad del Sistema (2.21.0). -->
+          <div class="field-row">
+            <span class="field-row__text">
+              <label for="setDifficulty">Dificultad del Sistema</label>
+              <span class="field-row__hint" id="difficultyHint">—</span>
+            </span>
+            <select id="setDifficulty" class="input input--select field-row__controls">
+              <option value="normal">Normal</option>
+              <option value="dificil">Difícil</option>
+              <option value="pesadilla">Pesadilla</option>
+            </select>
+          </div>
           <div class="field-row">
             <span class="field-row__text">
               <span id="sysThemeLabel">Modo Sistema total</span>

@@ -203,9 +203,21 @@
       S.addLog(Object.assign({ k: 'plan', n: 'Ajuste de EXP' }, why || {}, { xp: after - before }));
     }
 
+    // Si se baja de nivel (2.21.0), los ascensos de por encima ya no son
+    // reales: salen del registro, y los rangos que ya no se tienen, también.
+    if (St.levelFromXp(after) < St.levelFromXp(before)) trimHistory();
+
     if (!St.leveledUp(before, after)) return false;
     onLevelUp(St.levelInfo(after));
     return true;
+  }
+
+  /** El registro de ascensos y el de rangos, fieles al nivel y rango actuales. */
+  function trimHistory() {
+    const info = St.levelInfo(S.getGame().points);
+    S.trimLevelLog(info.level);
+    const validos = St.RANKS.filter(function (r) { return r.from <= info.rank.from; }).map(function (r) { return r.id; });
+    S.trimRankLog(validos);
   }
 
   /** " (10 nov)" si el día no es hoy: en el registro, para saber a qué día fue. */
@@ -248,7 +260,9 @@
 
     // Cada hábito paga lo suyo ese día (2.7.0): desmarcar devuelve lo mismo.
     // Hábito y bono van por separado para que el registro diga qué fue cada cosa.
-    const habitDelta = afterDone !== beforeDone ? (afterDone ? 1 : -1) * St.habitXp(habit, dateKey) : 0;
+    // Dormido (2.21.0): un día de ausencia se puede apuntar, pero no da EXP.
+    const cuenta = St.isActiveOn(habit, dateKey);
+    const habitDelta = cuenta && afterDone !== beforeDone ? (afterDone ? 1 : -1) * St.habitXp(habit, dateKey) : 0;
     const bonusDelta = afterBonus - beforeBonus;
     const buffDelta = afterBuff - beforeBuff;
     const delta = habitDelta + bonusDelta + buffDelta;
@@ -269,7 +283,7 @@
 
     const effects = S.getSettings().effects;
 
-    if (afterDone && !beforeDone) {
+    if (afterDone && !beforeDone && cuenta) {
       UI.pulse(habit.id);
       if (effects) UI.buzz(25);
       // El sonido de subir de nivel con cada hábito cumplido (2.13.1).
@@ -398,6 +412,9 @@
     syncThreats();                        // rango de amenaza (2.18.0)
     syncShadows();                        // ejército de sombras (2.18.0)
     syncRankTrial();                      // prueba de ascenso (2.19.0)
+    syncOaths();                          // juramentos (2.21.0)
+    syncEvolve();                         // evolución de misión (2.21.0)
+    syncRecord();                         // récords de racha en la crónica (2.21.0)
 
     St.earnedAchievements(today).forEach(function (id) {
       if (S.unlockAchievement(id)) {
@@ -445,6 +462,7 @@
       S.resurrectDay(r.day);
       S.setResurrect(Object.assign({}, r, { status: 'done' }));
       S.addLog({ k: 'achievement', xp: 0, d: r.day, n: 'Resurrección: la racha ◈ vuelve (' + St.dayStreak(today) + ' días)' });
+      S.addChronicle('resurrect', 'Resurrección: la racha ◈ vuelve con ' + St.dayStreak(today) + ' días', today);
       UI.showResurrected(St.dayStreak(today));
     }
   }
@@ -530,6 +548,8 @@
       S.setRankEarned(objetivo.id);
       S.setRankTrial(null);
       S.addLog({ k: 'rank', xp: 0, n: 'Ascenso confirmado: rango ' + objetivo.letter + ' · ' + objetivo.name });
+      S.addRankLog(objetivo.id, today);
+      S.addChronicle('rank', 'Ascenso al rango ' + objetivo.letter + ' · ' + objetivo.name + ' (prueba superada)', today);
       UI.showTrialPassed(objetivo);
       if (S.getSettings().rankAccent) UI.syncAccent(false);
       // Si el nivel ya da otro más, su prueba empieza mañana.
@@ -543,6 +563,122 @@
       S.addLog({ k: 'rank', xp: 0, n: 'Prueba de ascenso a ' + objetivo.letter + ' fallida (intento ' + t.tries + ')' });
       UI.showTrialFailed(objetivo, p.need);
     }
+  }
+
+  /* ── 2.21.0: historial real, juramentos, evolución, crónica ──
+     Al actualizar: el registro de ascensos sin los niveles que ya no tienes,
+     el historial de rangos con la fecha real de cada uno (los anteriores a
+     la prueba, por la fecha en que se llegó a su nivel) y la crónica
+     rellenada con lo que ya había (rangos y sombras). ────────────────── */
+  function migrateHistory() {
+    trimHistory();
+    const g = S.getGame();
+    if (g.rankLog === null) {
+      const info = St.levelInfo(g.points);
+      const log = S.getLevelLog();
+      const lista = [];
+      St.RANKS.forEach(function (r) {
+        if (!r.from || r.from > info.rank.from) return;
+        const e = log.filter(function (x) { return x.level === r.from; })[0];
+        if (e) lista.push({ rank: r.id, date: e.date });
+      });
+      S.setRankLog(lista);
+    }
+    if (S.getGame().chronicle === null) {
+      const c = [];
+      S.getGame().rankLog.forEach(function (e) {
+        const r = St.rankById(e.rank);
+        if (r) c.push({ d: e.date, k: 'rank', t: 'Ascenso al rango ' + r.letter + ' · ' + r.name });
+      });
+      const sombras = S.getGame().shadows;
+      S.getHabits(true).forEach(function (h) {
+        if (sombras[h.id]) c.push({ d: sombras[h.id].at, k: 'shadow', t: 'Extracción de sombra: ' + h.name });
+      });
+      S.setChronicle(c);
+    }
+  }
+
+  /* Juramentos: se cumplen o se rompen solos al mirarlos (tras cada acción y
+     al cambiar de día). Cumplido: su EXP. Roto: la mitad en contra, con la
+     dificultad de hoy, y la estatua. */
+  function syncOaths() {
+    S.getOaths().filter(function (o) { return o.status === 'active'; }).forEach(function (o) {
+      const h = S.getHabit(o.h);
+      if (!h) return;
+      const p = St.oathProgress(o, today);
+      if (p.done) {
+        const xp = St.oathXp(o.days);
+        S.setOathStatus(o.id, 'done', xp);
+        grantXp(xp, { k: 'achievement', h: h.id, n: 'Juramento cumplido: ' + o.days + ' días · ' + h.name });
+        S.addChronicle('oath', 'Juramento cumplido: ' + o.days + ' días · ' + h.name, today);
+        UI.showOathResult(h, o, true, xp);
+      } else if (p.broken) {
+        const pts = S.getGame().points;
+        const xp = Math.min(St.penaltyFor(Math.round(St.oathXp(o.days) / 2)), pts);
+        S.setOathStatus(o.id, 'broken', xp);
+        if (xp) grantXp(-xp, { k: 'penalty', h: h.id, n: 'Juramento roto: ' + o.days + ' días · ' + h.name });
+        S.addChronicle('oath', 'Juramento roto: ' + o.days + ' días · ' + h.name + ' (' + p.count + ' cumplidos)', today);
+        UI.showOathResult(h, o, false, xp);
+      }
+    });
+  }
+
+  function swearOath(habitId, days) {
+    const h = S.getHabit(habitId);
+    if (!h) return;
+    const xp = St.oathXp(days);
+    const pen = St.penaltyFor(Math.round(xp / 2));
+    const que = St.isAvoid(h) ? 'sin caer en ' + h.name : 'cumpliendo ' + h.name;
+    UI.sysConfirm({ title: 'Juramento', yes: 'Lo juro', danger: false,
+      text: days + ' días ' + que + ', desde hoy (los días que no toca o de ausencia no cuentan). Cumplido: +' + xp +
+            ' EXP. Roto: −' + pen + ' EXP y la estatua. ¿Lo juras?' }, function () {
+      if (!S.addOath(habitId, days)) {
+        UI.toast('No se puede: como mucho 3 juramentos a la vez y uno por hábito.', { type: 'error', icon: '⚠️' });
+        return;
+      }
+      S.addLog({ k: 'achievement', xp: 0, h: h.id, n: 'Juramento: ' + days + ' días · ' + h.name });
+      S.addChronicle('oath', 'Juramento sellado: ' + days + ' días ' + que, today);
+      UI.showOathSworn(h, days, xp, pen);
+    });
+  }
+
+  /* Evolución de misión: un hábito que llega a 60 días de racha (rango S)
+     puede subir de dificultad desde mañana: más EXP por cumplirlo. Se ofrece
+     una vez por cada 60 días de racha y solo si no está ya en la más alta.
+     La meta (páginas, minutos) no cambia: se aplicaría también a los días
+     pasados y borraría la propia racha. */
+  const EVOLVE_EVERY = 60;
+  function syncEvolve() {
+    if (!UI.motionOk() || document.hidden) return;
+    const visto = S.getGame().evolveSeen;
+    const candidato = S.getHabits().filter(function (h) {
+      if (St.isAvoid(h)) return false;
+      const racha = St.currentStreak(h, today);
+      const tramo = Math.floor(racha / EVOLVE_EVERY) * EVOLVE_EVERY;
+      return tramo >= EVOLVE_EVERY && (visto[h.id] || 0) < tramo && St.habitXp(h, U.addDaysKey(today, 1)) < 50;
+    })[0];
+    if (!candidato) return;
+    const tramo = Math.floor(St.currentStreak(candidato, today) / EVOLVE_EVERY) * EVOLVE_EVERY;
+    S.setEvolveSeen(candidato.id, tramo);
+    const actual = St.habitXp(candidato, U.addDaysKey(today, 1));
+    const sig = [10, 20, 25, 40, 50].filter(function (x) { return x > actual; })[0];
+    UI.sysConfirm({ title: 'La misión puede evolucionar', yes: 'Evolucionar', danger: false,
+      text: candidato.icon + ' ' + candidato.name + ' lleva ' + tramo + ' días de racha: ya la dominas. ¿Subirla de ' +
+            St.tierName(actual) + ' (+' + actual + ') a ' + St.tierName(sig) + ' (+' + sig + ' EXP al día) desde mañana?' }, function () {
+      S.setHabitXp(candidato.id, sig);
+      S.addLog({ k: 'achievement', xp: 0, h: candidato.id, n: 'Evolución: ' + candidato.name + ' +' + actual + ' → +' + sig + ' EXP' });
+      S.addChronicle('evolve', 'La misión evolucionó: ' + candidato.name + ' (+' + actual + ' → +' + sig + ' EXP)', today);
+      UI.showEvolved(candidato, actual, sig);
+    });
+  }
+
+  /* Récords de racha ◈ en la crónica: 7, 14, 30, 60, 100, 150, 200 y 365 días. */
+  const RECORDS = [7, 14, 30, 60, 100, 150, 200, 365];
+  function syncRecord() {
+    const r = St.dayStreak(today);
+    if (RECORDS.indexOf(r) < 0) return;
+    const ya = (S.getGame().chronicle || []).some(function (e) { return e.k === 'record' && e.d === today; });
+    if (!ya) S.addChronicle('record', 'Racha ◈ de ' + r + ' días', today);
   }
 
   /* ── Rango de amenaza (2.18.0) ────────────────────────────
@@ -562,6 +698,7 @@
       const antes = visto[h.id];
       if (antes && THREAT_ORDER.indexOf(t.letter) < THREAT_ORDER.indexOf(antes)) {
         S.addLog({ k: 'achievement', xp: 0, h: h.id, n: 'Enemigo debilitado: ' + h.name + ' ' + antes + ' → ' + t.letter });
+        S.addChronicle('threat', 'Enemigo debilitado: ' + h.name + ' (' + antes + ' → ' + t.letter + ')', today);
         if (!UI.isHiddenHabit(h)) UI.showThreatDown(h, antes, t);
       }
     });
@@ -594,6 +731,7 @@
         if (racha < St.SHADOW_FROM) return;
         S.setShadow(h.id, { name: '', at: today, fallen: false });
         S.addLog({ k: 'achievement', xp: 0, h: h.id, n: 'Extracción de sombra: ' + h.name });
+        S.addChronicle('shadow', 'Extracción de sombra: ' + h.name + ' (30 días)', today);
         if (!UI.isHiddenHabit(h)) nuevas.push(h);
         return;
       }
@@ -1048,7 +1186,7 @@
       const perdida = St.streakBrokenOn(k);
       if (perdida < St.XP.streakLossFrom) continue;
 
-      const n = restarSinBajar(St.XP.streakLoss);
+      const n = restarSinBajar(St.penaltyFor(St.XP.streakLoss));
       S.setStreakPenalty(k, n);
       const texto = 'Racha ◈ de ' + perdida + ' días perdida el ' + U.formatShort(U.fromKey(k));
       if (n) grantXp(-n, { k: 'penalty', d: k, n: texto });
@@ -1059,7 +1197,7 @@
 
   /** El botón del Sistema: −25 EXP a mano, tras confirmarlo. */
   function manualStreakPenalty() {
-    const n = restarSinBajar(St.XP.streakLoss);
+    const n = restarSinBajar(St.penaltyFor(St.XP.streakLoss));
     if (!n) {
       UI.toast('No queda EXP que quitar sin bajar de nivel.', { icon: '◈' });
       return;
@@ -1067,7 +1205,7 @@
     UI.sysConfirm({ title: 'Penalización por racha', yes: '−' + n + ' EXP',
       text: 'Se restarán ' + n + ' EXP por haber perdido la racha. Nunca te baja de nivel. ' +
             'No se puede deshacer.' }, function () {
-      const m = restarSinBajar(St.XP.streakLoss);
+      const m = restarSinBajar(St.penaltyFor(St.XP.streakLoss));
       if (!m) return;
       grantXp(-m, { k: 'penalty', n: 'Penalización manual por perder la racha' });
       UI.showStreakPenalty(m, 0, today, true);
@@ -1118,7 +1256,7 @@
         });
         if (!m) continue;
         S.addLog({ k: 'punish', xp: 0, n: 'Misión de castigo: ' + UI.punishLabel(m) + ' en ' + s.punishMins + ' min' });
-        UI.showPunish(m, k, s.punishXp);
+        UI.showPunish(m, k, punishXpOf(s));
         if (s.effects) UI.buzz([200, 100, 200, 100, 400]);
       }
     } else if (tocan < vivas.length) {
@@ -1140,7 +1278,9 @@
      el doble de tiempo (30 min como mínimo) y el doble de EXP en juego. Si
      deshaces un fallo y el HP vuelve a subir, se cancela sin coste. Lo que
      ya estaba fallado al activar los castigos (la base) no lo dispara. */
-  function majorXp(s) { return s.punishXp * 2; }
+  function majorXp(s) { return St.penaltyFor(s.punishXp * 2); }
+  /** Lo que cuesta un castigo normal con la dificultad de hoy (2.21.0). */
+  function punishXpOf(s) { return St.penaltyFor(s.punishXp); }
 
   function syncMajorPunish(s, dia) {
     const d = St.dayStats(today);
@@ -1174,7 +1314,7 @@
     S.getActivePunish().forEach(function (x) {
       if (x.m.deadline > ahora) return;
       // Puede bajar de nivel, pero no de 0 EXP. El mayor cuesta el doble (2.13.0).
-      const coste = x.m.major ? majorXp(S.getSettings()) : S.getSettings().punishXp;
+      const coste = x.m.major ? majorXp(S.getSettings()) : punishXpOf(S.getSettings());
       const n = Math.min(coste, S.getGame().points);
       S.setPunishStatus(x.dateKey, x.m.id, 'failed', n);
       expiredNow[x.dateKey] = true;       // su estatua ya sale ahora (2.15.0)
@@ -1236,7 +1376,7 @@
         // Nunca por debajo del inicio del nivel en que estás.
         const pts = S.getGame().points;
         const suelo = St.xpForLevel(St.levelFromXp(pts));
-        const n = Math.max(0, Math.min(St.XP.blankDay, pts - suelo));
+        const n = Math.max(0, Math.min(St.penaltyFor(St.XP.blankDay), pts - suelo));
 
         S.setPenalty(k, n);
         const quePaso = 'Penalización: día ' + U.formatShort(U.fromKey(k)) + ' en blanco';
@@ -1281,7 +1421,8 @@
   function lockBuffs() {
     if (S.getDayBuff(today)) return;
     const b = S.getSettings().buffsOn ? St.computeBuffs(today) : { ids: [], pct: 0 };
-    S.setDayBuff(today, b.ids, b.pct);
+    // La dificultad de hoy se fija aquí (2.21.0): cambiarla vale desde mañana.
+    S.setDayBuff(today, b.ids, b.pct, S.getSettings().difficulty);
     if (b.ids.length) {
       S.addLog({ k: 'buff', xp: 0, d: today, n: 'Estados de hoy: ' + St.buffsOf(today).map(function (x) {
         return x.name + ' (' + (x.pct > 0 ? '+' : '−') + Math.abs(x.pct) + ' %)';
@@ -2260,6 +2401,7 @@
     syncThreats();               // la amenaza cambia al cerrarse un día (2.18.0)
     syncShadows();
     syncRankTrial();             // la prueba de ascenso avanza o caduca (2.19.0)
+    syncOaths();                 // un juramento se cumple o se rompe al cerrar el día
     dirty.all = true;
     dirty.economy = true;        // ayer acaba de cerrarse, y quizá una semana
     scheduleFlush();
@@ -3073,6 +3215,24 @@
     toggle(els.setRivals, 'rivals');
     toggle(els.setResurrect, 'resurrect');
     toggle(els.setThreat, 'threat');
+    // Juramentos (2.21.0), desde la ficha del hábito.
+    els.oathCard.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-oath-days]');
+      if (b && habitId) swearOath(habitId, Number(b.dataset.oathDays));
+    });
+    // Dificultad del Sistema (2.21.0): una vez por semana, y vale desde mañana.
+    els.setDifficulty.addEventListener('change', function () {
+      const nueva = els.setDifficulty.value;
+      const semana = S.weekKeyOf(today);
+      if (S.getGame().modeWeek === semana) {
+        els.setDifficulty.value = S.getSettings().difficulty;
+        UI.toast('La dificultad solo se puede cambiar una vez por semana.', { type: 'error', icon: '⚠️' });
+        return;
+      }
+      S.setSettings({ difficulty: nueva });
+      S.setModeWeek(semana);
+      UI.toast('Dificultad: ' + St.MODES[nueva].name + '. Vale desde mañana.', { icon: '☠' });
+    });
     // Bandeja del Sistema (2.20.0): tocar una la vuelve a abrir; los filtros
     // y vaciarla. Al abrir la bandeja, los avisos pequeños pasan a leídos.
     els.inboxList.addEventListener('click', function (e) {
@@ -3471,6 +3631,7 @@
     // 2.19.0, una sola vez: reajuste de la ausencia y revisión del rango.
     const reajuste = runAbsenceFix();
     const rangoRetenido = migrateRank();
+    migrateHistory();                     // 2.21.0: ascensos y rangos fieles a la realidad
     if (reajuste || rangoRetenido) UI.showSystemFix(reajuste, rangoRetenido);
     syncProgressState();
     syncEconomy();

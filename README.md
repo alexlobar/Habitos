@@ -3,7 +3,7 @@
 Seguimiento de hábitos en HTML, CSS y JavaScript vanilla. Sin dependencias, sin
 build, sin servidor: los datos viven en el `localStorage` del navegador.
 
-Versión documentada: **2.20.0** · esquema de datos **v25**.
+Versión documentada: **2.21.0** · esquema de datos **v26**.
 
 El sistema de experiencia, niveles, rangos, logros y rachas tiene su propio
 documento con el detalle completo: [`PROGRESION.md`](PROGRESION.md).
@@ -394,6 +394,38 @@ oye (de `from` a `end`, el último tramo audible, medido al cargar) mirando la
 posición real del audio, con 0,15 s de desvanecido (`cutSound()`). En iPhone,
 donde el volumen no se puede tocar, se para sin desvanecido. El archivo no se
 toca.
+
+**Dificultad del Sistema** (2.21.0). En *Estilo del Sistema*: **Normal**, **Difícil**
+(penalizaciones y castigos ×1,5, bonos de día bueno y perfecto ×1,25) o
+**Pesadilla** (×2 y ×1,5, sin comodines y con la estatua al perder una racha). Se
+cambia una vez por semana y vale desde el día siguiente. La ventana de estado
+dice el modo. Detalle en PROGRESION.
+
+**Juramentos** (2.21.0). En la ficha de un hábito: «Jurar» 7, 14, 21, 30 o 60
+días cumpliéndolo (o sin caer, si es a evitar). Confirmación con lo que hay en
+juego, ventana «Juramento sellado», una línea morada en Hoy con cómo vas y, al
+final, «Juramento cumplido · +150 EXP» o «Juramento roto» con la estatua y la
+mitad en contra. Los pasados quedan en la ficha. Como mucho 3 a la vez.
+
+**Evolución de misión** (2.21.0). A los 60 días de racha (y cada 60 más) el
+Sistema propone subir el hábito un escalón de dificultad desde mañana (+25 →
++40 → +50 EXP): «La misión ha evolucionado». La meta no cambia, para no
+reescribir el histórico.
+
+**Crónica del jugador** (2.21.0). En el Sistema, una línea del tiempo con tus
+momentos clave: rangos confirmados con su fecha real, sombras extraídas,
+resurrecciones, enemigos debilitados, juramentos, evoluciones y récords de racha
+◈ (7, 14, 30, 60, 100…). Hasta 150.
+
+**Ascensos fieles a la realidad** (2.21.0). Si bajas de nivel (un reajuste, una
+penalización), los ascensos por encima de tu nivel salen del registro. Y desde
+la prueba de ascenso cada nivel lleva el rango que tenías de verdad ese día, con
+cada rango confirmado como línea propia con su fecha.
+
+**Hábitos dormidos** (2.21.0). En una ausencia, Hoy enseña aparte «Dormidos ·
+ausencia» los hábitos que tocaban: puedes apuntarlos para tu histórico, sin EXP
+ni rachas. En la ficha y en la rejilla semanal lo apuntado esos días se ve con
+borde discontinuo (y la «z» si no apuntaste nada).
 
 **Bandeja del Sistema** (2.20.0). En el Sistema, encima del registro: las
 **últimas 30 ventanas** que han saltado, de la más nueva a la más vieja, con su
@@ -1052,6 +1084,7 @@ Una sola clave, `habitTracker.v1`:
     "resurrect": true,                // 2.17.0: resurrección de racha
     "threat": true, "shadows": true,  // 2.18.0: amenaza y ejército de sombras
     "winOff": [],                     // 2.19.0: ventanas del Sistema apagadas
+    "difficulty": "normal",           // 2.21.0: "normal" | "dificil" | "pesadilla"
     "backupDays": 14,                 // aviso de copia: 0, 7, 14 o 30 días
     "streakGoal": "2",                // "1" | "2" | "3" | "quarter" | "half"
     "weekStart": 1,                   // fijo en lunes desde la 1.6.5
@@ -1266,6 +1299,11 @@ La **2.19.0 sube a la v25**: `game.rankEarned` y `game.rankTrial` (prueba de
 ascenso), `game.absenceFixPending` y `settings.winOff`. La migración marca el
 reajuste único de la ausencia y deja `rankEarned` en null para que app.js lo
 fije (y retenga un rango reciente hasta su prueba).
+
+La **2.21.0 sube a la v26**: `game.rankLog`, `game.oaths`, `game.chronicle`,
+`game.evolveSeen`, `game.modeWeek`, `mode` en cada `dayBuffs` y el ajuste
+`difficulty`. La migración deja `rankLog` y `chronicle` en null para que app.js
+los rellene desde lo que hay, y recorta el registro de ascensos a tu nivel real.
 
 ### Varias ventanas a la vez (2.3.4)
 

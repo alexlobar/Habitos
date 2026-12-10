@@ -5,7 +5,7 @@ logros y las rachas. El `README.md` lo resume; esto es el detalle, pensado para
 consultarlo cuando haya que tocar la curva, añadir una recompensa o entender por
 qué una racha se ha roto.
 
-Versión documentada: **2.20.0** · esquema de datos **v25**.
+Versión documentada: **2.21.0** · esquema de datos **v26**.
 
 Todas las cuentas viven en `js/stats.js`. Ninguna vista las repite: piden el
 dato y pintan lo que reciben.
@@ -94,6 +94,8 @@ los bonos se redondean con `round5()`.
 | Día que acaba en blanco (2.6.0) | **−25**, nunca por debajo del inicio de tu nivel; se devuelve si lo rellenas |
 | Hacer una tarea suelta (2.14.0) | **10**, solo las 5 primeras de cada día; se devuelve al desmarcarla o borrarla |
 | Estados alterados del día (2.15.0) | **±%** de lo ganado en hábitos ese día: Disciplina +5, Concentración +5, Fatiga −10, Herido −5 |
+| Juramento cumplido (2.21.0) | 7 días **+50**, 14 **+100**, 21 **+150**, 30 **+250**, 60 **+500**; roto, la mitad en contra (×dificultad) |
+| Dificultad (2.21.0) | Difícil: bonos del día ×1,25 y penalizaciones/castigos ×1,5 · Pesadilla: ×1,5 y ×2, sin comodines |
 
 Las misiones y los días en blanco tienen su propia sección más abajo (11).
 
@@ -722,6 +724,42 @@ da algo menos. No toca bonos, tareas, misiones ni hitos. Un día en que no se
 abrió la app no tiene estados. Con *Estados alterados* apagado, los días nuevos
 se fijan sin estados (los ya fijados se respetan). `St.pendingToday()` también
 los cuenta, así que «En juego hoy» y la barra HUD salen con ellos.
+
+### Dificultad, juramentos, evolución e historial real (2.21.0)
+
+**Dificultad.** `settings.difficulty` (normal | dificil | pesadilla). Cada día
+fija la suya al empezar, junto a los estados (`dayBuffs[día].mode`), y `dayBonus()`
+la usa: así cambiarla vale desde mañana y desmarcar siempre cuadra. Las
+penalizaciones (día en blanco, racha perdida, castigos normales y mayor) se
+multiplican con la de hoy al cobrarse (`St.penaltyFor()`, redondeado a 5); lo
+cobrado queda en sus libros, así que se devuelve lo mismo. Pesadilla además
+quita los comodines (lo ya salvado se respeta) y saca la estatua al perder una
+racha. Se cambia una vez por semana (`game.modeWeek`).
+
+**Juramentos.** `game.oaths` (id → `{ h, days, from, status, xp, at }`), como
+mucho 3 activos y uno por hábito. `St.oathProgress()`: cuenta los días activos
+cumplidos desde `from`; un día cerrado sin cumplir lo rompe. Cumplido: su EXP
+(`St.oathXp()`); roto: la mitad en contra con la dificultad de hoy. Es
+definitivo, como los hitos: desmarcar después no lo deshace.
+
+**Evolución de misión.** A los 60 días de racha (y cada 60 más) un hábito que no
+esté ya en Muy difícil puede subir un escalón de dificultad desde mañana
+(`S.setHabitXp()`, con su historial). La meta no se toca: no tiene historial y
+cambiarla reescribiría los días pasados. `game.evolveSeen` evita repetir la
+oferta en el mismo tramo.
+
+**Historial real.** Al bajar de nivel, `trimHistory()` quita del registro de
+ascensos los niveles que ya no tienes y del de rangos (`game.rankLog`, con la
+fecha real de cada confirmación) los rangos perdidos. La migración a la v26
+hace esa limpieza una vez y rellena `rankLog` con la fecha del nivel de cada
+rango ya validado. La crónica (`game.chronicle`, hasta 150) se rellena con esos
+rangos y las sombras.
+
+**Dormidos.** Los días de ausencia los hábitos no cuentan, pero lo apuntado se
+ve: `S.isAsleepOn()` dice si un hábito habría tocado ese día; Hoy los enseña
+aparte («Dormidos · ausencia») y deja apuntarlos (`withScoring()` no paga nada
+si el hábito no está activo ese día), y la ficha y la rejilla semanal los
+pintan con borde discontinuo.
 
 ### Prueba de ascenso (2.19.0)
 

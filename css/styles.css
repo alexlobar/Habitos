@@ -6341,3 +6341,58 @@ body.has-zone .punish-bar { visibility: hidden; }
 .inbox-item__time { flex: none; font-family: var(--sys-mono, monospace); font-size: 10.5px; color: var(--text-muted); }
 .inbox-item.is-unread { box-shadow: inset 0 0 0 1px rgb(255 92 122 / .45); }
 .inbox-item.is-unread .inbox-item__title::after { content: " ●"; color: #ff5c7a; }
+
+/* ══ 2.21.0 ══════════════════════════════════════════════════ */
+
+/* ── Hábitos dormidos (ausencias) ── */
+.cat-group--asleep { opacity: .9; }
+.cat-group--asleep .cat-group__head { border-bottom-style: dashed; }
+.asleep-hint { margin: 0 0 var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); }
+.habit-card.is-asleep { border-style: dashed; border-left-style: dashed; filter: saturate(.55); }
+.habit-card.is-asleep .habit-card__xp { display: none; }
+.heat[data-asleep="true"] { outline: 1px dashed var(--text-muted); outline-offset: -2px; opacity: .75; }
+.week-cell[data-state="asleep"] { border-style: dashed; opacity: .7; }
+
+/* ── Ascensos: los rangos confirmados destacan ── */
+.ascent--rank { border-color: var(--rank-color, var(--accent)); box-shadow: inset 3px 0 0 var(--rank-color, var(--accent)); }
+
+/* ── Juramentos ── */
+.oath-note { border-color: rgb(167 139 250 / .55); background: linear-gradient(90deg, rgb(139 92 246 / .14), transparent 80%); color: #ede9fe; }
+.oath-choose { margin: var(--sp-2) 0; }
+.oath-choose[hidden] { display: none; }
+.oath-choose .theme-tab[aria-pressed]::before { content: ""; }
+.oath-history { display: grid; gap: 4px; margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
+.oath-past { font-size: var(--fs-xs); color: var(--text-muted); }
+.oath-past[data-status="done"] { color: #3ddc97; }
+.oath-past[data-status="broken"] { color: #ff8fa3; }
+
+/* ── Crónica del jugador ── */
+.chron-list { display: grid; gap: 0; margin: 0; padding: 0 0 0 4px; list-style: none; }
+.chron {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: 7px 0 7px 22px;
+  border-left: 2px solid var(--border);
+}
+.chron__icon {
+  position: absolute;
+  left: -11px;
+  top: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 50%;
+  background: var(--card-bg);
+  font-size: 11px;
+}
+.chron[data-k="rank"] .chron__icon { color: #facc15; border-color: #facc15; }
+.chron[data-k="shadow"] .chron__icon, .chron[data-k="resurrect"] .chron__icon { color: #a78bfa; border-color: #a78bfa; }
+.chron[data-k="threat"] .chron__icon { color: #3ddc97; border-color: #3ddc97; }
+.chron[data-k="record"] .chron__icon { color: #46dcff; border-color: #46dcff; }
+.chron__text { flex: 1; min-width: 0; font-size: var(--fs-sm); }
+.chron__date { flex: none; font-family: var(--sys-mono, monospace); font-size: 11px; color: var(--text-muted); }
+.chron--empty { padding-left: 12px; font-size: var(--fs-xs); color: var(--text-muted); }

@@ -99,8 +99,50 @@ HT.stats = (function () {
     const ratio = day.done / day.total;
     if (ratio < XP.goodDayFrom) return 0;
 
-    // Lo ganado de verdad ese día: cada hábito con su valor.
-    return round5(earnedOn(dateKey) * (ratio >= 1 ? XP.perfectDayPct : XP.goodDayPct));
+    // Lo ganado de verdad ese día: cada hábito con su valor. La dificultad
+    // de ese día (2.21.0) multiplica el bono; se fija al empezar el día.
+    return round5(earnedOn(dateKey) * (ratio >= 1 ? XP.perfectDayPct : XP.goodDayPct) * modeOf(dateKey).bonus);
+  }
+
+  /* ── Dificultad del Sistema (2.21.0) ──────────────────────
+     Normal, como siempre. Difícil: penalizaciones y castigos ×1,5 y bonos
+     del día ×1,25. Pesadilla: ×2 y ×1,5, sin comodines y con la estatua al
+     perder rachas. Cada día lleva la suya fijada (con los estados): cambiarla
+     vale desde mañana y así desmarcar siempre cuadra. */
+  const MODES = {
+    normal:    { name: 'Normal',    pen: 1,   bonus: 1 },
+    dificil:   { name: 'Difícil',   pen: 1.5, bonus: 1.25 },
+    pesadilla: { name: 'Pesadilla', pen: 2,   bonus: 1.5 }
+  };
+  function modeIdOf(dateKey) {
+    const b = S.getDayBuff(dateKey);
+    return b && MODES[b.mode] ? b.mode : 'normal';
+  }
+  function modeOf(dateKey) { return MODES[modeIdOf(dateKey)]; }
+  /** Una penalización con la dificultad de hoy, redondeada a 5. */
+  function penaltyFor(base, dateKey) {
+    return round5(base * modeOf(dateKey || U.todayKey()).pen);
+  }
+
+  /* ── Juramentos (2.21.0) ──────────────────────────────────
+     Una promesa con fecha sobre un hábito: cumplirlo todos los días que
+     toque (en los de evitar, no caer) durante N días. Cumplido, su EXP;
+     roto, la mitad en contra (con la dificultad). Los días que no toca o de
+     ausencia no cuentan ni rompen. */
+  const OATH_XP = { 7: 50, 14: 100, 21: 150, 30: 250, 60: 500 };
+  function oathXp(days) { return OATH_XP[days] || 0; }
+
+  /** { count, days, broken, done }. */
+  function oathProgress(o, todayKey) {
+    const h = S.getHabit(o.h);
+    if (!h) return { count: 0, days: o.days, broken: false, done: false };
+    let count = 0;
+    for (let k = o.from, i = 0; k <= todayKey && count < o.days && i < 400; k = U.addDaysKey(k, 1), i++) {
+      if (!isActiveOn(h, k)) continue;
+      if (isComplete(h, S.getLog(h.id, k))) { count++; continue; }
+      if (k < todayKey) return { count: count, days: o.days, broken: true, done: false };
+    }
+    return { count: count, days: o.days, broken: false, done: count >= o.days };
   }
 
   /* ── Estados alterados (2.15.0) ───────────────────────────
@@ -290,7 +332,7 @@ HT.stats = (function () {
 
     const habits = doHabitsFor(dateKey);
     const todo = habits.reduce(function (s, h) { return s + habitXp(h, dateKey); }, 0);
-    const bonusPleno = round5(todo * XP.perfectDayPct);
+    const bonusPleno = round5(todo * XP.perfectDayPct * modeOf(dateKey).bonus);
 
     // Los estados del día (2.15.0) también: lo que sumarían (o quitarían) con todo hecho.
     const pct = buffPct(dateKey);
@@ -974,7 +1016,8 @@ HT.stats = (function () {
      (qué llevas hecho). ───────────────────────────────────── */
 
   function cellState(habit, dateKey, today) {
-    if (!isActiveOn(habit, dateKey)) return 'off';
+    // Dormido (2.21.0): día de ausencia en que tocaba; se ve lo apuntado, no cuenta.
+    if (!isActiveOn(habit, dateKey)) return S.isAsleepOn(habit, dateKey) ? 'asleep' : 'off';
     if (isComplete(habit, S.getLog(habit.id, dateKey))) return 'done';
     if (S.isFrozen(dateKey)) return 'frozen';
     if (dateKey > today) return 'future';
@@ -1009,7 +1052,7 @@ HT.stats = (function () {
         return {
           habit: habit,
           cells: cells,
-          due: cells.filter(function (c) { return c.state !== 'off'; }).length,
+          due: cells.filter(function (c) { return c.state !== 'off' && c.state !== 'asleep'; }).length,
           done: cells.filter(function (c) { return c.state === 'done'; }).length
         };
       });
@@ -2380,6 +2423,8 @@ HT.stats = (function () {
     dayBonus: dayBonus, earnedOn: earnedOn,
     BUFFS: BUFFS, computeBuffs: computeBuffs, buffsOf: buffsOf, buffPct: buffPct, dayBuffXp: dayBuffXp,
     rivals: rivals, enemiesOf: enemiesOf, enemiesDefeated: enemiesDefeated,
+    MODES: MODES, modeIdOf: modeIdOf, modeOf: modeOf, penaltyFor: penaltyFor,
+    oathXp: oathXp, oathProgress: oathProgress, levelFromRatio: levelFromRatio,
     threatOf: threatOf, shadowGrade: shadowGrade, SHADOW_FROM: SHADOW_FROM, SHADOW_RISE: SHADOW_RISE,
     resurrectProgress: resurrectProgress, RESURRECT_FROM: RESURRECT_FROM, RESURRECT_DAYS: RESURRECT_DAYS,
     streakValue: streakValue,
