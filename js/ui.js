@@ -136,6 +136,10 @@ HT.ui = (function () {
       'guideList', 'btnBackFromGuide', 'resurrectNote', 'resurrectNoteText', 'setResurrect',
       // 2.18.0: rango de amenaza y ejército de sombras.
       'stShadows', 'setThreat', 'setShadows',
+      // 2.19.0: ventanas a la carta, prueba de ascenso y panel de amenazas.
+      'winList', 'trialNote', 'trialNoteText', 'stTrial', 'threatCard', 'threatList', 'threatCount',
+      // 2.20.0: bandeja del Sistema.
+      'inboxCard', 'inboxCount', 'inboxFilter', 'inboxList', 'inboxEmpty', 'btnInboxClear', 'inboxDot',
       'setSndWake', 'setSndWindows', 'setSndStatus', 'setSndLevel', 'setSndHabit', 'setSndPunish', 'punishTag', 'punishTask', 'punishTime', 'btnPunishDone',
       'setPunishOn', 'punishHint', 'setPunishFrom', 'setPunishMins', 'setPunishXp', 'setPunishList', 'dayLock', 'dayLockIcon', 'dayLockTitle', 'dayLockHint', 'btnDayLock',
       'sysLogCard', 'sysLogCount', 'sysLogTotals', 'sysLogSources', 'sysLogList', 'sysLogEmpty', 'btnSysLogMore',
@@ -997,6 +1001,18 @@ HT.ui = (function () {
    * Si ya hay una abierta, espera su turno.
    */
   function openSysWindow(w) {
+    // Bandeja del Sistema (2.20.0): toda ventana de verdad se guarda una vez
+    // (en cola, o tras la estatua, vuelve a entrar aquí: `_logged` lo evita).
+    const apagada = !w.demo && !w.replay && w.id && S.getSettings().winOff.indexOf(w.id) >= 0;
+    if (!w.demo && !w.replay && !w._logged) { w._logged = true; inboxAdd(w, apagada); }
+    // Ventanas a la carta (2.19.0): una apagada sale como aviso pequeño, y
+    // lo que tuviera que pasar al cerrarla (la zona de penalización) pasa igual.
+    if (apagada) {
+      toast(w.title + ' · ' + w.big + (w.chip ? ' · ' + w.chip : ''), {
+        icon: w.kind === 'penalty' || w.kind === 'punish' ? '⚠️' : '◈', duration: 6000 });
+      if (w.onClose) setTimeout(w.onClose, 200);
+      return;
+    }
     if (!els.levelUp.hidden || statueBusy) { sysQueue.push(w); return; }
 
     // Misión de castigo (2.11.1): primero la estatua sola, a pantalla
@@ -1276,6 +1292,7 @@ HT.ui = (function () {
       // Saludo según la hora (2.15.0). Desde la 2.16.1 sale en el arranque,
       // tras «Sincronizando con el jugador…»; aquí solo si no hubo arranque.
       tag: greetedAtBoot ? 'Sistema' : 'Sistema · ' + greeting(),
+      id: 'daily',
       title: 'Misiones diarias',
       big: '+' + fmtNum.format(pend.xp) + ' EXP',
       chip: faltan.length === 1 ? '1 misión disponible' : faltan.length + ' misiones disponibles',
@@ -1303,6 +1320,7 @@ HT.ui = (function () {
     }
     openSysWindow({
       kind: 'warn',
+      id: 'warn',
       title: 'Advertencia',
       big: dias + (dias === 1 ? ' día de racha' : ' días de racha'),
       chip: 'Se romperá a las 00:00',
@@ -1321,6 +1339,7 @@ HT.ui = (function () {
     }
     openSysWindow({
       kind: 'goal',
+      id: 'goal',
       title: 'Objetivo cumplido',
       big: cifra,
       chip: habit.icon + ' ' + habit.name,
@@ -1338,6 +1357,7 @@ HT.ui = (function () {
     }
     openSysWindow({
       kind: 'milestone',
+      id: 'milestone',
       title: 'Hito alcanzado',
       big: '+' + fmtNum.format(hito.xp) + ' EXP',
       chip: habit.icon + ' ' + habit.name + ' · ' + hito.days + ' días sin caer',
@@ -1359,6 +1379,7 @@ HT.ui = (function () {
       kind: 'punish',
       statue: true,
       img: true,
+      id: 'noolvida',
       title: 'El Sistema no olvida',
       big: xp ? '−' + fmtNum.format(xp) + ' EXP' : 'Castigo fallido',
       chip: fallados.length === 1 ? 'Ayer: ' + punishLabel(fallados[0]) : 'Ayer: ' + fallados.length + ' castigos sin cumplir',
@@ -1372,6 +1393,7 @@ HT.ui = (function () {
   function showPenalty(xp, dias, onGo) {
     openSysWindow({
       kind: 'penalty',
+      id: 'blank',
       title: 'Penalización',
       big: xp ? '−' + fmtNum.format(xp) + ' EXP' : 'Sin EXP que quitar',
       chip: dias.length === 1 ? 'Día en blanco · ' + U.formatShort(U.fromKey(dias[0]))
@@ -1511,6 +1533,7 @@ HT.ui = (function () {
      lo que darías cumpliéndolo todo. Solo mirando hoy. ─────────────────── */
   function renderHud(dateKey, todayKey, info) {
     renderResurrectNote(dateKey, todayKey);
+    renderTrialNote(dateKey, todayKey);        // prueba de ascenso (2.19.0)
     const ver = S.getSettings().showHud && dateKey === todayKey;
     els.hud.hidden = !ver;
     if (!ver) return;
@@ -1519,7 +1542,8 @@ HT.ui = (function () {
     const top = attrs.reduce(function (a, b) { return b.value > a.value ? b : a; }, attrs[0]);
     const partes = [
       ['NV', String(info.level)],
-      ['RANGO', info.rank.letter],
+      // Con una prueba en marcha: «E → D?».
+      ['RANGO', info.rank.letter + (info.rankByLevel.from > info.rank.from ? ' → ' + St.nextRank(info.rank).letter + '?' : '')],
       ['◈', String(St.dayStreak(todayKey))]
     ];
     if (top) partes.push([top.code, St.attrGrade(top.value)]);
@@ -1647,6 +1671,9 @@ HT.ui = (function () {
       fmtNum.format(info.remaining) + ' para el nivel ' + (info.level + 1), 250);
     countText(els.stLevel, String(info.level), 250);
     paintHpMp(els.stHpMp, day, true);                       // HP y MP (2.13.0)
+    const prueba = trialText(todayKey);                     // prueba de ascenso (2.19.0)
+    els.stTrial.hidden = !prueba;
+    els.stTrial.textContent = prueba ? '⚔ ' + prueba : '';
     renderBuffs(els.stBuffs, todayKey, true);               // estados alterados (2.15.0)
     manaDust($('.status-win__panel', els.statusWin), 16);   // polvo de maná (2.12.0)
 
@@ -1877,6 +1904,7 @@ HT.ui = (function () {
     openSysWindow({
       kind: 'result',
       grade: nota.letter,
+      id: 'result',
       title: 'Resultado del día',
       big: 'Rango ' + nota.letter,
       chip: (xp >= 0 ? '+' : '−') + fmtNum.format(Math.abs(xp)) + ' EXP',
@@ -2169,6 +2197,15 @@ HT.ui = (function () {
 
   // Lo nuevo de cada versión, para la ventana. Solo hace falta la actual.
   const CHANGELOG = {
+    '2.20.0': [
+      ['✉', 'Bandeja del Sistema: las últimas 30 ventanas, para releerlas cuando quieras']
+    ],
+    '2.19.0': [
+      ['✈', 'Las ausencias congelan todo: nada sube solo (y se reajusta la ausencia en curso)'],
+      ['⚔', 'Prueba de ascenso: cada rango nuevo hay que ganárselo con días perfectos'],
+      ['▣', 'Ajustes → Ventanas del Sistema: cada una con ▶ y su interruptor'],
+      ['☠', 'Panel de amenazas en el Sistema, con tendencia y el día que más te ganan']
+    ],
     '2.18.0': [
       ['☾', 'Ejército de sombras: 30 días de racha y el hábito se une a tu ejército'],
       ['☠', 'Rango de amenaza en cada hábito a evitar, de E a S, y «Enemigo debilitado»']
@@ -2267,6 +2304,7 @@ HT.ui = (function () {
     }
     openSysWindow({
       kind: 'update',
+      id: 'update',
       title: 'Actualización del Sistema',
       big: 'v' + U.version,
       chip: notas.length === 1 ? '1 novedad' : notas.length + ' novedades',
@@ -2304,6 +2342,7 @@ HT.ui = (function () {
       kind: 'punish',
       statue: true,                       // la estatua sola, antes (2.11.1)
       img: true,
+      id: 'punish',
       title: 'Misión de castigo',
       big: punishLabel(m).toUpperCase(),
       chip: 'Tiempo: ' + mins + ':00' + (k > 1 ? ' · castigo ×' + k : ''),
@@ -2330,6 +2369,7 @@ HT.ui = (function () {
       kind: 'punish',
       statue: 'major',
       img: true,
+      id: 'major',
       title: 'HP agotado',
       big: 'CASTIGO MAYOR',
       chip: 'Tiempo: ' + mins + ':00 · −' + xp + ' EXP',
@@ -2350,6 +2390,7 @@ HT.ui = (function () {
     openSysWindow(ok ? {
       kind: 'refund',
       soundKind: 'punishok',              // suena con el de castigo (2.13.0)
+      id: 'punishend',
       title: 'Castigo superado',
       big: 'Sin penalización',
       chip: punishLabel(m),
@@ -2360,6 +2401,7 @@ HT.ui = (function () {
       kind: 'punish',
       statue: true,
       img: true,
+      id: 'punishend',
       title: 'Castigo no cumplido',
       big: xp ? '−' + fmtNum.format(xp) + ' EXP' : 'Sin EXP que quitar',
       chip: punishLabel(m),
@@ -2428,6 +2470,7 @@ HT.ui = (function () {
     }
     openSysWindow({
       kind: 'newhabit',
+      id: 'newhabit',
       title: 'Nueva misión registrada',
       big: habit.icon + ' ' + habit.name,
       chip: chip,
@@ -2556,6 +2599,7 @@ HT.ui = (function () {
     }
     openSysWindow({
       kind: 'threat',
+      id: 'threat',
       title: 'Enemigo debilitado',
       big: antes + ' → ' + t.letter,
       chip: habit.icon + ' ' + habit.name,
@@ -2573,6 +2617,7 @@ HT.ui = (function () {
     openSysWindow({
       kind: 'shadow',
       glitch: true,
+      id: 'shadow',
       title: 'Extracción de sombra',
       big: '¡Levántate!',
       chip: habit.icon + ' ' + habit.name,
@@ -2591,6 +2636,7 @@ HT.ui = (function () {
     openSysWindow({
       kind: 'shadow',
       glitch: true,
+      id: 'shadow',
       title: 'Extracción de sombras',
       big: '¡Levantaos!',
       chip: habits.length + ' sombras se unen a tu ejército',
@@ -2607,6 +2653,7 @@ HT.ui = (function () {
     }
     openSysWindow({
       kind: 'shadow',
+      id: 'shadow',
       title: 'La sombra se levanta',
       big: nombre || habit.name,
       chip: habit.icon + ' ' + habit.name + ' · 7 días de racha',
@@ -2663,6 +2710,336 @@ HT.ui = (function () {
     renderShadows(U.todayKey());
   }
 
+  /* ── Prueba de ascenso (2.19.0) ───────────────────────────── */
+
+  function showTrialStart(rank, need) {
+    if (!motionOk()) {
+      toast('Prueba de ascenso a ' + rank.letter + ': ' + need + ' días perfectos en 7.', { icon: '⚔', duration: 8000 });
+      return;
+    }
+    openSysWindow({
+      id: 'trial', kind: 'trial', glitch: true,
+      title: 'Prueba de ascenso',
+      big: 'Rango ' + rank.letter,
+      chip: need + ' días perfectos en 7 días',
+      hint: 'Tu nivel ya lo permite, pero el Sistema quiere pruebas. Los días de ausencia o sin nada que hacer no gastan la prueba.',
+      duration: 6500, confetti: false
+    });
+  }
+
+  function showTrialPassed(rank) {
+    const color = rankColor(rank.id);
+    if (!motionOk()) {
+      toast('Ascenso confirmado: rango ' + rank.letter + ' · ' + rank.name, { type: 'achievement', icon: '⬆', duration: 8000 });
+      return;
+    }
+    openSysWindow({
+      id: 'trial', kind: 'level', glitch: true,
+      title: 'Ascenso confirmado',
+      big: 'Rango ' + rank.letter,
+      chip: 'Nuevo rango · ' + rank.letter + ' — ' + rank.name,
+      chipColor: color,
+      hint: 'Prueba superada. Te lo has ganado.',
+      duration: 5200,
+      confetti: color ? [color, lighten(color, .45), '#ffffff', color] : null
+    });
+  }
+
+  function showTrialFailed(rank, need) {
+    if (!motionOk()) {
+      toast('Prueba de ascenso a ' + rank.letter + ' fallida. Mañana empieza otra.', { icon: '⚔' });
+      return;
+    }
+    openSysWindow({
+      id: 'trial', kind: 'penalty',
+      title: 'Prueba fallida',
+      big: 'Rango ' + rank.letter,
+      chip: 'No llegaste a ' + need + ' días perfectos',
+      hint: 'Mañana empieza otra prueba. El nivel no se pierde.',
+      duration: 4600, confetti: false
+    });
+  }
+
+  /** La línea de Hoy, la de la ventana de estado y la del HUD: cómo va la prueba. */
+  function trialText(todayKey) {
+    const t = S.getGame().rankTrial;
+    if (!t) return '';
+    const r = St.rankById(t.rank);
+    if (!r) return '';
+    if (t.from > todayKey) return 'Prueba de ascenso a ' + r.letter + ': empieza mañana (' + St.trialNeed(t.rank) + ' días perfectos en 7).';
+    const p = St.trialProgress(t, todayKey);
+    return 'Prueba de ascenso a ' + r.letter + ': ' + p.perfect + ' de ' + p.need + ' días perfectos · quedan ' +
+      p.left + (p.left === 1 ? ' día' : ' días') + (t.tries > 1 ? ' · intento ' + t.tries : '');
+  }
+
+  function renderTrialNote(dateKey, todayKey) {
+    const txt = dateKey === todayKey ? trialText(todayKey) : '';
+    els.trialNote.hidden = !txt;
+    els.trialNoteText.textContent = txt;
+  }
+
+  /* El reajuste de la 2.19.0, explicado una vez: lo que se restó de la
+     ausencia y, si toca, que el rango queda pendiente de su prueba. */
+  function showSystemFix(reajuste, rango) {
+    const partes = [];
+    if (reajuste) partes.push(reajuste.dias + ' días de ausencia congelados: −' + fmtNum.format(reajuste.xp) + ' EXP' +
+      (reajuste.nivel < reajuste.nivelAntes ? ' (nivel ' + reajuste.nivelAntes + ' → ' + reajuste.nivel + ')' : ''));
+    if (rango) partes.push('El rango ' + rango.held.letter + ' queda pendiente de su prueba: vuelves al ' + rango.back.letter);
+    if (!motionOk()) { toast('Reajuste del Sistema. ' + partes.join('. ') + '.', { icon: '⚙', duration: 12000 }); return; }
+    openSysWindow({
+      id: 'fix', kind: 'penalty', glitch: true,
+      title: 'Reajuste del Sistema',
+      big: reajuste ? '−' + fmtNum.format(reajuste.xp) + ' EXP' : 'Rango en revisión',
+      chip: rango ? 'Rango ' + rango.held.letter + ' → prueba de ascenso' : 'Ausencia congelada',
+      list: partes.map(function (p) { return { icon: '◈', text: p }; }),
+      hint: 'Desde la 2.19 una ausencia congela todo: nada sube solo. ' +
+            (reajuste ? 'Se ha quitado lo que dieron esos días (hábitos, bonos, estados e hitos de evitar). ' : '') +
+            (rango ? 'Recupera el rango superando su prueba.' : ''),
+      duration: 12000, confetti: false
+    });
+  }
+
+  /* ── Panel de amenazas (2.19.0) ───────────────────────────
+     En el Sistema: tus enemigos de más a menos peligroso, con la tendencia
+     contra los 30 días anteriores y el día de la semana en que más te ganan
+     (últimos 90 días, si caíste al menos dos veces ese día). */
+  const DIAS_SEMANA = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
+  function renderThreatPanel(todayKey) {
+    const habits = visibleHabits(S.getHabits().filter(St.isAvoid));
+    const filas = habits.map(function (h) {
+      const ahora = St.threatOf(h, todayKey);
+      const antes = St.threatOf(h, U.addDaysKey(todayKey, -30));
+      const porDia = [0, 0, 0, 0, 0, 0, 0];
+      for (let i = 1; i <= 90; i++) {
+        const k = U.addDaysKey(todayKey, -i);
+        if (k < h.createdAt) break;
+        if (St.isActiveOn(h, k) && !St.isComplete(h, S.getLog(h.id, k))) porDia[U.fromKey(k).getDay()]++;
+      }
+      const max = Math.max.apply(null, porDia);
+      return { h: h, t: ahora, prev: antes, dia: max >= 2 ? porDia.indexOf(max) : -1, veces: max };
+    }).filter(function (x) { return x.t; })
+      .sort(function (a, b) { return b.t.pct - a.t.pct; });
+
+    els.threatCard.hidden = !S.getSettings().threat || !filas.length;
+    if (els.threatCard.hidden) return;
+    els.threatCount.textContent = String(filas.length);
+    els.threatList.textContent = '';
+    filas.forEach(function (x) {
+      const li = el('li', { class: 'threat-row' });
+      li.appendChild(el('span', { class: 'threat-badge threat-row__badge', 'data-threat': x.t.letter, text: '☠' + x.t.letter }));
+      li.appendChild(el('span', { class: 'threat-row__icon', 'aria-hidden': 'true', text: x.h.icon }));
+      const txt = el('span', { class: 'threat-row__txt' });
+      txt.appendChild(el('span', { class: 'threat-row__name', text: x.h.name }));
+      const dif = x.prev ? x.t.pct - x.prev.pct : null;
+      txt.appendChild(el('span', { class: 'threat-row__meta', text: 'Te ganó el ' + x.t.pct + ' % de los últimos ' + x.t.days + ' días' +
+        (x.dia >= 0 ? ' · sobre todo los ' + DIAS_SEMANA[x.dia] : '') }));
+      li.appendChild(txt);
+      li.appendChild(el('span', {
+        class: 'threat-row__trend', 'data-trend': dif === null ? 'none' : dif > 0 ? 'up' : dif < 0 ? 'down' : 'same',
+        title: dif === null ? 'Sin datos del mes anterior' : 'El mes anterior: ' + x.prev.pct + ' %',
+        text: dif === null ? '—' : dif > 0 ? '▲ ' + dif : dif < 0 ? '▼ ' + Math.abs(dif) : '='
+      }));
+      els.threatList.appendChild(li);
+    });
+  }
+
+  /* ── Bandeja del Sistema (2.20.0) ─────────────────────────
+     Las últimas 30 ventanas, para releerlas. Van aparte de tus datos (una
+     clave propia del navegador, como las misiones diarias): no engordan la
+     copia de seguridad ni se mezclan entre ventanas. De cada una se guarda
+     lo justo para volver a abrirla: tipo, título, cifra, etiqueta, frase y
+     hasta 6 líneas de su lista. Las que salieron como aviso pequeño (por
+     estar apagadas) cuentan como sin leer hasta que abres la bandeja. */
+  const INBOX_KEY = 'habitTracker.inbox';
+  const INBOX_MAX = 30;
+  let inboxFilter = 'all';
+
+  function inboxRead() {
+    try {
+      const a = JSON.parse(localStorage.getItem(INBOX_KEY) || '[]');
+      return Array.isArray(a) ? a : [];
+    } catch (e) { return []; }
+  }
+
+  function inboxWrite(list) {
+    try { localStorage.setItem(INBOX_KEY, JSON.stringify(list.slice(0, INBOX_MAX))); } catch (e) { /* sin sitio: no pasa nada */ }
+  }
+
+  function inboxAdd(w, comoAviso) {
+    const corto = function (s, n) { return typeof s === 'string' ? s.slice(0, n) : ''; };
+    const e = {
+      t: Date.now(),
+      id: corto(w.id, 20), kind: corto(w.kind, 20), grade: corto(w.grade, 2),
+      title: corto(w.title, 60), big: corto(w.big, 60), chip: corto(w.chip, 80), hint: corto(w.hint, 200),
+      list: (w.list || []).slice(0, 6).map(function (it) { return { icon: corto(it.icon, 4), text: corto(it.text, 60), xp: corto(it.xp, 12) }; }),
+      unread: !!comoAviso
+    };
+    if (!e.list.length) delete e.list;
+    if (!e.unread) delete e.unread;
+    const lista = inboxRead();
+    lista.unshift(e);
+    inboxWrite(lista);
+    syncInboxDot(lista);
+    if (els.views && !els.views.progress.hidden) renderInbox();
+  }
+
+  function syncInboxDot(lista) {
+    const n = (lista || inboxRead()).filter(function (e) { return e.unread; }).length;
+    els.inboxDot.hidden = !n;
+  }
+
+  /** Grupo de una ventana, el mismo de Ajustes → Ventanas del Sistema. */
+  function inboxGroup(id) {
+    let g = 'avisos';
+    WIN_TYPES.forEach(function (grupo, i) {
+      grupo.items.forEach(function (x) {
+        if (x.id === id) g = i === 3 ? 'castigos' : i === 2 ? 'avisos' : 'progreso';
+      });
+    });
+    return g;
+  }
+
+  const INBOX_ICON = { level: '⬆', perfect: '★', daily: '◈', result: '▣', update: '⟳', attr: '◆', newhabit: '✚',
+    goal: '🏁', milestone: '💧', rival: '⚔', shadow: '☾', threat: '☠', warn: '⚠', penalty: '⚠', refund: '↩',
+    resurrect: '✝', punish: '☠', trial: '⚔' };
+  const fmtInbox = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  function renderInbox() {
+    const todas = inboxRead();
+    const lista = todas.filter(function (e) { return inboxFilter === 'all' || inboxGroup(e.id) === inboxFilter; });
+    els.inboxCount.textContent = String(todas.length);
+    U.$$('[data-inbox-filter]', els.inboxFilter).forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.inboxFilter === inboxFilter ? 'true' : 'false');
+    });
+    els.inboxList.textContent = '';
+    els.inboxEmpty.hidden = lista.length > 0;
+    els.btnInboxClear.hidden = !todas.length;
+    lista.forEach(function (e) {
+      const li = el('li');
+      const b = el('button', { type: 'button', class: 'inbox-item' + (e.unread ? ' is-unread' : ''), 'data-inbox-t': String(e.t),
+        'data-kind': e.kind, 'aria-label': 'Volver a abrir: ' + e.title + ', ' + e.big });
+      b.appendChild(el('span', { class: 'inbox-item__icon', 'aria-hidden': 'true', text: INBOX_ICON[e.kind] || '◈' }));
+      const txt = el('span', { class: 'inbox-item__txt' });
+      txt.appendChild(el('span', { class: 'inbox-item__title', text: e.title }));
+      txt.appendChild(el('span', { class: 'inbox-item__big', text: e.big + (e.chip ? ' · ' + e.chip : '') }));
+      b.appendChild(txt);
+      b.appendChild(el('span', { class: 'inbox-item__time', text: fmtInbox.format(new Date(e.t)) }));
+      li.appendChild(b);
+      els.inboxList.appendChild(li);
+    });
+  }
+
+  /** Vuelve a abrir una ventana guardada, tal cual salió (sin volver a guardarla). */
+  function replayInbox(t) {
+    const e = inboxRead().filter(function (x) { return String(x.t) === String(t); })[0];
+    if (!e) return;
+    openSysWindow({ replay: true, id: e.id, kind: e.kind, grade: e.grade || null, title: e.title, big: e.big,
+      chip: e.chip, hint: e.hint, list: e.list || [], duration: 6000, confetti: false });
+  }
+
+  function setInboxFilter(f) { inboxFilter = f; renderInbox(); }
+
+  /** Al abrir la bandeja, los avisos pequeños pasan a leídos. */
+  function markInboxRead() {
+    const lista = inboxRead();
+    if (!lista.some(function (e) { return e.unread; })) return;
+    lista.forEach(function (e) { delete e.unread; });
+    inboxWrite(lista);
+    syncInboxDot(lista);
+  }
+
+  function clearInbox() {
+    inboxWrite([]);
+    syncInboxDot([]);
+    renderInbox();
+  }
+
+  /* ── Ventanas del Sistema a la carta (2.19.0) ─────────────
+     Cada tipo con su interruptor y un ▶ que la enseña de ejemplo. Apagada,
+     sale como aviso pequeño. */
+  const WIN_TYPES = [
+    { group: 'Al abrir la app', items: [
+      { id: 'update', name: 'Actualización del Sistema', desc: 'Las novedades de cada versión, la primera vez.',
+        demo: { kind: 'update', title: 'Actualización del Sistema', big: 'v2.19.0', chip: '3 novedades', hint: 'Ejemplo.', list: [{ icon: '◈', text: 'Una novedad' }] } },
+      { id: 'noolvida', name: 'El Sistema no olvida', desc: 'La estatua si ayer caducó un castigo.',
+        demo: { kind: 'punish', statue: true, img: true, title: 'El Sistema no olvida', big: '−25 EXP', chip: 'Ayer: 20 flexiones', hint: 'Ejemplo.' } },
+      { id: 'result', name: 'Resultado del día', desc: 'La nota de ayer y lo que ganaste.',
+        demo: { kind: 'result', grade: 'A', title: 'Resultado del día', big: 'Rango A', chip: '+240 EXP', hint: 'Ejemplo.' } },
+      { id: 'daily', name: 'Misiones diarias', desc: 'Lo que te falta hoy y la EXP en juego.',
+        demo: { kind: 'daily', title: 'Misiones diarias', big: '+340 EXP', chip: '9 misiones disponibles', hint: 'Ejemplo.', list: [{ icon: '🧘', text: 'Meditar', xp: '+25' }] } }
+    ] },
+    { group: 'Progreso', items: [
+      { id: 'level', name: 'Subida de nivel', desc: 'Cada vez que subes de nivel.',
+        demo: { kind: 'level', title: 'Subida de nivel', big: 'Nivel 14', chip: '', hint: 'Rango D · Aprendiz' } },
+      { id: 'trial', name: 'Prueba de ascenso', desc: 'Empieza, se supera o se falla una prueba de rango.',
+        demo: { kind: 'trial', glitch: true, title: 'Prueba de ascenso', big: 'Rango C', chip: '4 días perfectos en 7 días', hint: 'Ejemplo.' } },
+      { id: 'perfect', name: 'Misión diaria completada', desc: 'Día perfecto.',
+        demo: { kind: 'perfect', title: 'Misión diaria completada', big: '+340 EXP', chip: 'Racha ◈ 12 días', hint: 'Ejemplo.' } },
+      { id: 'attr', name: 'Rango de atributo', desc: 'Un atributo sube a una letra nueva.',
+        demo: { kind: 'attr', grade: 'B', title: 'Rango de atributo', big: 'AGI · B', chip: 'Agilidad: C → B', hint: 'Ejemplo.', bar: 64 } },
+      { id: 'newhabit', name: 'Nueva misión registrada', desc: 'Al crear un hábito.',
+        demo: { kind: 'newhabit', title: 'Nueva misión registrada', big: 'Lectura', chip: '+25 EXP al día', hint: 'Ejemplo.' } },
+      { id: 'goal', name: 'Objetivo cumplido', desc: 'Llegas a un objetivo con fecha.',
+        demo: { kind: 'goal', title: 'Objetivo cumplido', big: '1000 páginas', chip: '📖 Lectura', hint: 'Ejemplo.' } },
+      { id: 'milestone', name: 'Hito alcanzado', desc: 'Un hábito a evitar llega a 7, 30, 100 días…',
+        demo: { kind: 'milestone', title: 'Hito alcanzado', big: '+50 EXP', chip: '🍔 Gula · 7 días sin caer', hint: 'Ejemplo.' } },
+      { id: 'rival', name: 'Rival superado', desc: 'Superas a tu yo de hace 30 días, 3, 6 o 9 meses.',
+        demo: { kind: 'rival', title: 'Rival superado', big: 'Tú hace 3 meses', chip: '520 vs 410 EXP · 7 días', hint: 'Ejemplo.' } },
+      { id: 'shadow', name: 'Ejército de sombras', desc: 'Extracción de una sombra o una que se levanta.',
+        demo: { kind: 'shadow', glitch: true, title: 'Extracción de sombra', big: '¡Levántate!', chip: '🧘 Meditar', hint: 'Ejemplo.' } },
+      { id: 'threat', name: 'Enemigo debilitado', desc: 'Baja el rango de amenaza de un hábito a evitar.',
+        demo: { kind: 'threat', title: 'Enemigo debilitado', big: 'B → C', chip: '🍔 Gula', hint: 'Ejemplo.' } }
+    ] },
+    { group: 'Avisos y penalizaciones', items: [
+      { id: 'warn', name: 'Advertencia de racha', desc: 'Desde las 20:00, si tu racha ◈ peligra.',
+        demo: { kind: 'warn', title: 'Advertencia', big: '12 días de racha', chip: 'Se romperá a las 00:00', hint: 'Ejemplo.' } },
+      { id: 'blank', name: 'Día en blanco', desc: 'La penalización y su anulación.',
+        demo: { kind: 'penalty', title: 'Penalización', big: '−25 EXP', chip: 'Día en blanco', hint: 'Ejemplo.' } },
+      { id: 'streakloss', name: 'Racha perdida', desc: 'Se rompe una racha ◈ de 3 días o más.',
+        demo: { kind: 'penalty', title: 'Racha perdida', big: '−25 EXP', chip: 'Racha ◈ de 9 días', hint: 'Ejemplo.' } },
+      { id: 'resurrect', name: 'Resurrección', desc: 'La misión de resurrección y su final.',
+        demo: { kind: 'resurrect', glitch: true, title: 'Racha perdida', big: '21 días', chip: 'Misión de resurrección: 3 días perfectos', hint: 'Ejemplo.' } }
+    ] },
+    { group: 'Castigos', items: [
+      { id: 'punish', name: 'Misión de castigo', desc: 'Al fallar hábitos a evitar (con la estatua).',
+        demo: { kind: 'punish', statue: true, img: true, title: 'Misión de castigo', big: '30 ABDOMINALES', chip: 'Tiempo: 15:00', hint: 'Ejemplo.' } },
+      { id: 'major', name: 'Castigo mayor', desc: 'HP a cero.',
+        demo: { kind: 'punish', statue: 'major', img: true, title: 'HP agotado', big: 'CASTIGO MAYOR', chip: 'Tiempo: 30:00 · −50 EXP', hint: 'Ejemplo.' } },
+      { id: 'punishend', name: 'Final del castigo', desc: 'Castigo superado o no cumplido.',
+        demo: { kind: 'refund', title: 'Castigo superado', big: 'Sin penalización', chip: '30 abdominales', hint: 'Ejemplo.' } }
+    ] }
+  ];
+
+  function renderWinList(s) {
+    els.winList.textContent = '';
+    WIN_TYPES.forEach(function (g) {
+      els.winList.appendChild(el('p', { class: 'win-group', text: g.group }));
+      g.items.forEach(function (w) {
+        const on = s.winOff.indexOf(w.id) < 0;
+        const row = el('div', { class: 'field-row' });
+        const txt = el('span', { class: 'field-row__text' });
+        txt.appendChild(el('span', { id: 'win-' + w.id, text: w.name }));
+        txt.appendChild(el('span', { class: 'field-row__hint', text: w.desc }));
+        row.appendChild(txt);
+        const ctr = el('span', { class: 'field-row__controls' });
+        ctr.appendChild(el('button', { type: 'button', class: 'btn btn--ghost snd-test', 'data-win-demo': w.id,
+          'aria-label': 'Ver de ejemplo: ' + w.name, title: 'Ver de ejemplo', text: '▶' }));
+        const sw = el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': on ? 'true' : 'false',
+          'aria-labelledby': 'win-' + w.id, 'data-win-toggle': w.id });
+        sw.appendChild(el('span', { class: 'switch__thumb' }));
+        ctr.appendChild(sw);
+        row.appendChild(ctr);
+        els.winList.appendChild(row);
+      });
+    });
+  }
+
+  function demoWindow(id) {
+    let w = null;
+    WIN_TYPES.forEach(function (g) { g.items.forEach(function (x) { if (x.id === id) w = x.demo; }); });
+    if (w) openSysWindow(Object.assign({ duration: 4000, confetti: false }, w, { demo: true }));
+  }
+
   /* ── Resurrección de racha (2.17.0) ───────────────────────── */
 
   /** La línea de Hoy con la misión en curso: «1 de 3 días perfectos». */
@@ -2686,6 +3063,7 @@ HT.ui = (function () {
     openSysWindow({
       kind: 'resurrect',
       glitch: true,
+      id: 'resurrect',
       title: 'Racha perdida',
       big: perdidos + ' días',
       chip: 'Misión de resurrección: 3 días perfectos',
@@ -2703,6 +3081,7 @@ HT.ui = (function () {
     openSysWindow({
       kind: 'resurrect',
       glitch: true,
+      id: 'resurrect',
       title: '¡Levántate!',
       big: '◈ ' + dias + ' días',
       chip: 'Racha recuperada',
@@ -2718,6 +3097,7 @@ HT.ui = (function () {
     }
     openSysWindow({
       kind: 'penalty',
+      id: 'resurrect',
       title: 'Resurrección fallida',
       big: 'Racha perdida',
       chip: perdidos + ' días',
@@ -2745,14 +3125,17 @@ HT.ui = (function () {
         'Desmarcar devuelve exactamente lo que dio, así que la EXP nunca se infla marcando y desmarcando. Solo baja por penalizaciones: día en blanco, racha perdida y castigos no cumplidos.',
         'Cada nivel pide un poco más de EXP que el anterior. La barra de la chapa de arriba es lo que llevas del nivel actual.'
       ] },
-    { icon: '◆', title: 'Rangos',
-      status: function () {
+    { icon: '◆', title: 'Rangos y prueba de ascenso',
+      status: function (t) {
         const i = St.levelInfo(S.getGame().points);
+        const prueba = trialText(t);
+        if (prueba) return 'Rango ' + i.rank.letter + ' (' + i.rank.name + ') · ' + prueba;
         const sig = St.RANKS.filter(function (r) { return r.from > i.level; })[0];
         return 'Rango ' + i.rank.letter + ' (' + i.rank.name + ')' +
-               (sig ? ' · el ' + sig.letter + ' (' + sig.name + ') llega en el nivel ' + sig.from + '.' : ' · ya no hay rango más alto.');
+               (sig ? ' · el ' + sig.letter + ' (' + sig.name + ') se desbloquea en el nivel ' + sig.from + '.' : ' · ya no hay rango más alto.');
       },
       body: [
+        'Desde la 2.19.0 llegar al nivel de un rango no basta: empieza su prueba de ascenso. Hay que hacer días perfectos dentro de 7 días con hábitos: 3 para el D, 4 para el C, 5 para el B y 6 desde el A. Los días de ausencia o sin nada que hacer no gastan la prueba. Si la superas, «Ascenso confirmado»; si no, otra al día siguiente (el nivel no se pierde). Mientras dura, una línea en Hoy y en la ventana de estado dice cómo vas, y el HUD enseña «E → D?».',
         'Cada 10 niveles subes de rango: E Novato, D Aprendiz, C Combatiente, B Élite, A Maestro, S Soberano, SS Monarca, SS+ Monarca supremo, SSS Leyenda, SSS+ Leyenda eterna y X (nivel 100), Fuera de escala.',
         'Con «Color del rango» (Estilo del Sistema) el color principal de la app sigue a tu rango. Un tema de color (Preferencias) manda sobre él en las pestañas que elijas.',
         'Cada hábito tiene además su propio rango de E a S según su racha (la letra pequeña de su icono): D a los 3 días, C a los 7, B a los 14, A a los 30 y S a los 60.'
@@ -2838,6 +3221,17 @@ HT.ui = (function () {
         'Si se rompe una racha ◈ de 14 días o más, al día siguiente el Sistema te ofrece una misión: 3 días perfectos seguidos, empezando ese mismo día.',
         'Si la cumples, el día en que cayó queda salvado (como con un comodín, pero sin gastarlo) y la racha vuelve entera, con los 3 días nuevos encima: «¡Levántate!». Si uno de esos días no es perfecto, la misión se pierde.',
         'Los días sin nada que hacer no cuentan ni a favor ni en contra. En Hoy, una línea te dice cómo vas.'
+      ] },
+    { icon: '✈', title: 'Ausencias',
+      status: function (t) {
+        const viaje = S.getTrips().filter(function (x) { return x.to >= t; })[0];
+        if (!viaje) return 'Sin ausencias en curso ni programadas.';
+        return (viaje.from <= t ? 'En curso hasta el ' : 'Programada del ' + U.formatShort(U.fromKey(viaje.from)) + ' al ') +
+               U.formatShort(U.fromKey(viaje.to)) + '.';
+      },
+      body: [
+        'Una ausencia (Histórico → Ausencias) congela los días que elijas: el Sistema duerme. Desde la 2.19.0 se pausan todos los hábitos, también los de evitar, que antes se cumplían solos y seguían sumando hitos, enemigos y racha.',
+        'Esos días nada suma ni resta: ni EXP, ni bonos, ni estados, ni castigos, ni días en blanco. Las rachas no suben ni se rompen: se quedan donde estaban. Tampoco cuentan para la prueba de ascenso ni para la resurrección.'
       ] },
     { icon: '⬜', title: 'Días en blanco y comodines',
       status: function () {
@@ -2979,6 +3373,7 @@ HT.ui = (function () {
     }
     openSysWindow({
       kind: 'rival',
+      id: 'rival',
       title: 'Rival superado',
       big: r.name,
       chip: txt,
@@ -3025,6 +3420,7 @@ HT.ui = (function () {
     }
     openSysWindow({
       kind: 'penalty',
+      id: 'streakloss',
       title: titulo,
       big: xp ? '−' + fmtNum.format(xp) + ' EXP' : 'Sin EXP que quitar',
       chip: manual ? 'Racha ◈ perdida' : 'Racha ◈ de ' + lost + ' días · ' + U.formatShort(U.fromKey(dateKey)),
@@ -3047,6 +3443,7 @@ HT.ui = (function () {
     openSysWindow({
       kind: 'attr',
       grade: to,
+      id: 'attr',
       title: 'Rango de atributo',
       big: attr.code + ' · ' + to,
       chip: attr.name + ': ' + from + ' → ' + to,
@@ -3061,6 +3458,7 @@ HT.ui = (function () {
   function showRefund(xp) {
     openSysWindow({
       kind: 'refund',
+      id: 'blank',
       title: 'Penalización anulada',
       big: '+' + fmtNum.format(xp) + ' EXP',
       chip: '',
@@ -3099,6 +3497,7 @@ HT.ui = (function () {
 
     openSysWindow({
       kind: 'level',
+      id: 'level',
       title: 'Subida de nivel',
       big: 'Nivel ' + level,
       chip: nuevoRango ? 'Nuevo rango · ' + rank.letter + ' — ' + rankName : '',
@@ -3125,6 +3524,7 @@ HT.ui = (function () {
     const esHoy = dateKey === todayKey;
     openSysWindow({
       kind: 'perfect',
+      id: 'perfect',
       title: 'Misión diaria completada',
       big: '+' + fmtNum.format(xp) + ' EXP',
       chip: esHoy && racha > 0 ? 'Racha ◈ ' + racha + (racha === 1 ? ' día' : ' días') : '',
@@ -3567,12 +3967,12 @@ HT.ui = (function () {
 
     if (ausencia) {
       const motivo = U.pauseReasonById(ausencia.reason);
-      const n = ausencia.habitIds.length;
       els.pausedNote.hidden = false;
       els.pausedNote.dataset.go = 'plan';
       els.pausedNoteIcon.textContent = motivo ? motivo.icon : '⏸';
+      // Desde la 2.19.0 una ausencia congela todos los hábitos.
       els.pausedNoteText.textContent = pauseLabel(ausencia) + ' hasta el ' +
-        U.formatShort(U.fromKey(ausencia.to)) + ' · ' + n + (n === 1 ? ' hábito en pausa' : ' hábitos en pausa');
+        U.formatShort(U.fromKey(ausencia.to)) + ' · el Sistema duerme: todo en pausa';
       return;
     }
 
@@ -4114,9 +4514,8 @@ HT.ui = (function () {
       to: els.absenceTo.value,
       reason: motivo ? motivo.value : 'otro',
       note: els.absenceNote.value.trim(),
-      habitIds: U.$$('.absence-habit__box', els.absenceHabits)
-        .filter(function (b) { return b.checked; })
-        .map(function (b) { return b.value; })
+      // Desde la 2.19.0, todos: la ausencia congela el día entero.
+      habitIds: S.getHabits().map(function (h) { return h.id; })
     };
   }
 
@@ -5255,6 +5654,8 @@ HT.ui = (function () {
     renderAscents();
 
     renderStreakList(dateKey);
+    renderThreatPanel(dateKey);                // panel de amenazas (2.19.0)
+    renderInbox();                             // bandeja del Sistema (2.20.0)
     renderAvoidList(dateKey);
     renderAchievements();
   }
@@ -6658,6 +7059,7 @@ HT.ui = (function () {
     els.setRivals.setAttribute('aria-checked', s.rivals ? 'true' : 'false');
     els.setResurrect.setAttribute('aria-checked', s.resurrect ? 'true' : 'false');
     els.setThreat.setAttribute('aria-checked', s.threat ? 'true' : 'false');
+    renderWinList(s);                                       // ventanas a la carta (2.19.0)
     els.setShadows.setAttribute('aria-checked', s.shadows ? 'true' : 'false');
     els.setAccentTheme.value = s.accentTheme;
     U.$$('[data-theme-tab]', els.themeTabs).forEach(function (b) {
@@ -6762,6 +7164,12 @@ HT.ui = (function () {
       if (s.resurrect) on.push('resurrección');
       on.push(s.bootSplash ? 'arranque de ' + s.splashSecs + ' s' : 'sin arranque');
       return on.join(' · ');
+    },
+    'set-windows': function (s) {
+      const total = WIN_TYPES.reduce(function (n, g) { return n + g.items.length; }, 0);
+      const off = s.winOff.length;
+      return off ? (total - off) + ' de ' + total + ' encendidas · ' + off + (off === 1 ? ' como aviso pequeño' : ' como avisos pequeños')
+                 : 'Las ' + total + ' encendidas';
     },
     'set-sound': function (s) {
       if (!s.sysSound) return 'Apagados';
@@ -8151,6 +8559,10 @@ HT.ui = (function () {
     showThreatDown: showThreatDown, showShadowExtract: showShadowExtract, showShadowRise: showShadowRise,
     showShadowExtractMany: showShadowExtractMany,
     renderShadows: renderShadows, renameShadow: renameShadow,
+    showTrialStart: showTrialStart, showTrialPassed: showTrialPassed, showTrialFailed: showTrialFailed,
+    showSystemFix: showSystemFix, demoWindow: demoWindow,
+    renderInbox: renderInbox, replayInbox: replayInbox, setInboxFilter: setInboxFilter,
+    markInboxRead: markInboxRead, clearInbox: clearInbox, syncInboxDot: syncInboxDot,
     renderAttributes: renderAttributes, renderHabitView: renderHabitView,
     renderSettings: renderSettings, renderPersist: renderPersist, applyAccent: applyAccent, applyControls: applyControls,
     applyTheme: applyTheme, applyFontSize: applyFontSize,

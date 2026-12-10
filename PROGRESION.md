@@ -5,7 +5,7 @@ logros y las rachas. El `README.md` lo resume; esto es el detalle, pensado para
 consultarlo cuando haya que tocar la curva, añadir una recompensa o entender por
 qué una racha se ha roto.
 
-Versión documentada: **2.18.0** · esquema de datos **v24**.
+Versión documentada: **2.20.0** · esquema de datos **v25**.
 
 Todas las cuentas viven en `js/stats.js`. Ninguna vista las repite: piden el
 dato y pintan lo que reciben.
@@ -722,6 +722,41 @@ da algo menos. No toca bonos, tareas, misiones ni hitos. Un día en que no se
 abrió la app no tiene estados. Con *Estados alterados* apagado, los días nuevos
 se fijan sin estados (los ya fijados se respetan). `St.pendingToday()` también
 los cuenta, así que «En juego hoy» y la barra HUD salen con ellos.
+
+### Prueba de ascenso (2.19.0)
+
+El rango ya no llega solo con el nivel. `levelInfo()` devuelve `rank` = el rango
+**validado** (`game.rankEarned`), nunca por encima del que da el nivel
+(`rankByLevel`); si el nivel baja, el rango baja con él. Cuando el nivel da uno
+más alto, `syncRankTrial()` abre su prueba (`game.rankTrial = { rank, from,
+tries }`): **días perfectos dentro de 7 días con hábitos** —3 para D, 4 para C,
+5 para B y 6 desde A (`St.trialNeed()`)—. Los días sin nada que hacer o de
+ausencia no gastan la ventana (`St.trialProgress()`). Superada: `rankEarned`
+sube, «Ascenso confirmado» y, si el nivel daba aún más, la siguiente prueba
+empieza al día siguiente. Fallada: otra al día siguiente (`tries` + 1). El
+nivel y la EXP nunca se tocan.
+
+Al actualizar a la 2.19.0, `migrateRank()` fija `rankEarned`: si el rango que da
+tu nivel se alcanzó hace menos de 30 días (según `levelLog`), se queda en el
+anterior hasta superar la prueba; si no, se respeta.
+
+### Ausencias (2.19.0)
+
+Un día dentro de una ausencia (cualquier tramo con `trip`) **congela todos los
+hábitos**, no solo los elegidos: `S.isPausedOn()` devuelve true para todos (y
+`S.isAbsentDay()` lo dice). Como una pausa, el día no toca: no da EXP ni bonos
+ni estados, no suma días limpios a los de evitar (ni hitos, ni enemigos), no
+cuenta para rachas (ni sube ni corta), ni para pruebas o resurrección, y no
+puede quedar en blanco. Hasta la 2.18 los de evitar seguían «cumpliéndose
+solos» y, con pocos hábitos activos, los días salían perfectos.
+
+Reajuste único (`runAbsenceFix()`, al actualizar): para los días de la ausencia
+en curso (o acabada hace 7 días o menos) se calcula lo que dieron con la regla
+vieja (`setAbsenceFreeze(false)`: hábitos + bono + estados) contra la nueva, y
+los hitos de evitar cobrados de más (`avoidXpPaid` contra lo que se sostiene
+ahora); la suma se resta una vez (puede bajar de nivel) y se explica en la
+ventana «Reajuste del Sistema». Las penalizaciones por día en blanco de esos
+días se devuelven solas.
 
 ### Resurrección de racha (2.17.0)
 

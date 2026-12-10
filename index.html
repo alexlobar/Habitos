@@ -3,7 +3,7 @@
      permite detectar que el navegador está sirviendo un index.html de una
      versión y unos .js de otra: esa mezcla dejaba la app pintada pero sin
      un solo botón que respondiera. -->
-<html lang="es" data-theme="dark" data-build="2.18.0">
+<html lang="es" data-theme="dark" data-build="2.20.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -125,6 +125,8 @@
           </span>
           <span class="level-badge__rank" id="levelRankLetter" aria-hidden="true">E</span>
           <span class="level-badge__pts"><strong id="pointsValue">0</strong> XP</span>
+          <!-- Bandeja del Sistema (2.20.0): avisos pequeños sin leer. -->
+          <span class="inbox-dot" id="inboxDot" aria-hidden="true" hidden></span>
         </button>
       </div>
 
@@ -165,6 +167,12 @@
         <div class="resurrect-note" id="resurrectNote" hidden>
           <span class="resurrect-note__icon" aria-hidden="true">✝</span>
           <span id="resurrectNoteText">—</span>
+        </div>
+
+        <!-- Prueba de ascenso en curso (2.19.0). -->
+        <div class="resurrect-note trial-note" id="trialNote" hidden>
+          <span class="resurrect-note__icon" aria-hidden="true">⚔</span>
+          <span id="trialNoteText">—</span>
         </div>
 
         <!-- Barra HUD (2.15.0): nivel, rango, racha, mejor atributo, estados
@@ -827,6 +835,27 @@
             </div>
           </details>
 
+          <!-- Bandeja del Sistema (2.20.0): las últimas 30 ventanas, para releerlas. -->
+          <details class="card fold" id="inboxCard" data-fold="inbox">
+            <summary class="fold__head">
+              <h2 class="fold__title">Bandeja del Sistema</h2>
+              <span class="fold__count" id="inboxCount">0</span>
+            </summary>
+            <div class="fold__body">
+              <div class="theme-tabs inbox-filter" id="inboxFilter" role="group" aria-label="Qué ventanas enseñar">
+                <button type="button" class="theme-tab" data-inbox-filter="all" aria-pressed="true">Todas</button>
+                <button type="button" class="theme-tab" data-inbox-filter="progreso" aria-pressed="false">Progreso</button>
+                <button type="button" class="theme-tab" data-inbox-filter="avisos" aria-pressed="false">Avisos</button>
+                <button type="button" class="theme-tab" data-inbox-filter="castigos" aria-pressed="false">Castigos</button>
+              </div>
+              <ul class="inbox-list" id="inboxList"></ul>
+              <p class="card__text card__text--tight" id="inboxEmpty" hidden>Aún no ha saltado ninguna ventana. Aquí se guardan las últimas 30 para releerlas.</p>
+              <div class="btn-row">
+                <button type="button" class="btn btn--ghost" id="btnInboxClear">Vaciar la bandeja</button>
+              </div>
+            </div>
+          </details>
+
           <!-- Registro del Sistema (2.10.0): toda la EXP que entra y sale,
                con su motivo, y los ascensos, logros y objetivos. -->
           <details class="card fold syslog" id="sysLogCard" data-fold="syslog">
@@ -880,6 +909,18 @@
             </summary>
             <div class="fold__body">
               <ul class="streak-list" id="streakList"></ul>
+            </div>
+          </details>
+
+          <!-- Panel de amenazas (2.19.0): tus enemigos, del más peligroso al que menos. -->
+          <details class="card fold" id="threatCard" data-fold="threats" hidden open>
+            <summary class="fold__head">
+              <h2 class="fold__title">Panel de amenazas</h2>
+              <span class="fold__count" id="threatCount">0</span>
+            </summary>
+            <div class="fold__body">
+              <p class="card__text card__text--tight">Lo que te gana cada hábito a evitar en los últimos 30 días, con la tendencia contra los 30 anteriores (▲ más peligroso, ▼ menos).</p>
+              <ul class="threat-list" id="threatList"></ul>
             </div>
           </details>
 
@@ -1352,6 +1393,20 @@
             </span>
           </div>
           </div>
+          </div>
+        </details>
+
+        <!-- Ventanas del Sistema a la carta (2.19.0): cada una con ▶ y su
+             interruptor. La lista la pinta ui.js (WIN_TYPES). -->
+        <details class="card fold fold--set" data-fold="set-windows" style="--fold-tone: #38bdf8">
+          <summary class="fold__head">
+            <span class="fold__icon" aria-hidden="true">▣&#xFE0E;</span>
+            <span class="fold__txt"><span class="fold__title" role="heading" aria-level="2">Ventanas del Sistema</span><span class="fold__sub" data-fold-sum="set-windows">—</span></span>
+            <button type="button" class="fold__pin" data-pin="set-windows" aria-pressed="false" aria-label="Fijar arriba: Ventanas del Sistema" title="Fijar arriba">📌</button>
+          </summary>
+          <div class="fold__body">
+          <p class="card__text">Elige qué ventanas te interrumpen. Una apagada no se pierde: sale como aviso pequeño abajo. ▶ la enseña de ejemplo.</p>
+          <div id="winList"></div>
           </div>
         </details>
 
@@ -2107,8 +2162,9 @@
 
       <form class="modal__body" id="absenceForm" novalidate>
         <p class="card__text">
-          Los hábitos que marques quedan en pausa esos días: no te los pide, no
-          cuentan como fallados y tus rachas se quedan donde estén.
+          Esos días el Sistema duerme: todos tus hábitos, también los de evitar,
+          quedan en pausa. Nada suma ni resta —ni EXP, ni rachas, ni hitos, ni
+          estados, ni castigos— y tus rachas se quedan donde estén.
         </p>
 
         <div class="absence-dates">
@@ -2133,7 +2189,9 @@
                  placeholder="Ej. Japón" autocomplete="off">
         </div>
 
-        <fieldset class="absence-habits">
+        <!-- Desde la 2.19.0 la ausencia congela todos los hábitos: la lista ya
+             no se enseña, pero sigue ahí para que la app guarde los tramos. -->
+        <fieldset class="absence-habits" hidden>
           <legend class="field__label">Hábitos en pausa</legend>
           <div class="btn-row absence-habits__quick">
             <button type="button" class="btn btn--ghost" data-absence-all="1">Todos</button>
@@ -2293,6 +2351,8 @@
       <div class="status-win__bar" aria-hidden="true"><span class="status-win__fill" id="stFill"></span></div>
       <p class="status-win__xp" id="stXp">—</p>
       <div class="hpmp" id="stHpMp"></div>
+      <!-- Prueba de ascenso en curso (2.19.0). -->
+      <p class="st-trial" id="stTrial" hidden></p>
       <!-- Estados alterados del día (2.15.0). -->
       <div class="buffs" id="stBuffs" aria-label="Estados alterados"></div>
 

@@ -223,6 +223,8 @@
     // llevarse por delante la fecha del ascenso.
     S.recordLevelUp(info.level, today);
     S.addLog({ k: 'level', xp: 0, n: 'Subida al nivel ' + info.level });
+    // Desde la 2.19.0 el rango nuevo no llega con el nivel: llega su prueba
+    // (syncRankTrial). Esto solo apunta un rango que ya se ve.
     if (info.rank.from === info.level) {
       S.addLog({ k: 'rank', xp: 0, n: 'Nuevo rango ' + info.rank.letter + ' · ' + info.rank.name });
     }
@@ -395,6 +397,7 @@
     syncResurrect();                      // resurrección de racha (2.17.0)
     syncThreats();                        // rango de amenaza (2.18.0)
     syncShadows();                        // ejército de sombras (2.18.0)
+    syncRankTrial();                      // prueba de ascenso (2.19.0)
 
     St.earnedAchievements(today).forEach(function (id) {
       if (S.unlockAchievement(id)) {
@@ -443,6 +446,102 @@
       S.setResurrect(Object.assign({}, r, { status: 'done' }));
       S.addLog({ k: 'achievement', xp: 0, d: r.day, n: 'Resurrección: la racha ◈ vuelve (' + St.dayStreak(today) + ' días)' });
       UI.showResurrected(St.dayStreak(today));
+    }
+  }
+
+  /* ── Reajuste de la ausencia (2.19.0, una sola vez) ───────
+     Hasta la 2.18 una ausencia solo pausaba los hábitos elegidos: los de
+     evitar se seguían cumpliendo solos y, con pocos hábitos, los días
+     salían perfectos. Desde la 2.19 congela todo. Al actualizar, lo que
+     dieron los días de la ausencia en curso (o recién acabada) con la regla
+     vieja —hábitos, bonos y estados— y los hitos de evitar que ya no se
+     sostienen se restan una vez, con una ventana que lo explica. Puede
+     bajar de nivel. ─────────────────────────────────────────────────── */
+  function runAbsenceFix() {
+    if (!S.getGame().absenceFixPending) return null;
+    S.clearAbsenceFix();
+    const reciente = U.addDaysKey(today, -7);
+    const trip = S.getTrips().filter(function (t) { return t.from <= today && t.to >= reciente; }).pop();
+    const dias = [];
+    if (trip) for (let k = trip.from; k <= trip.to && k <= today; k = U.addDaysKey(k, 1)) dias.push(k);
+
+    const diaXp = function () {
+      return dias.reduce(function (s, k) { return s + St.earnedOn(k) + St.dayBonus(k) + St.dayBuffXp(k); }, 0);
+    };
+    S.setAbsenceFreeze(false);
+    const antes = diaXp();
+    S.setAbsenceFreeze(true);
+    const despues = diaXp();
+
+    // Hitos de evitar: lo cobrado contra lo que se sostiene con la regla nueva.
+    const debido = S.getHabits(true).filter(St.isAvoid).reduce(function (s, h) {
+      return s + St.avoidXpFor(St.bestStreak(h, today));
+    }, 0);
+    const pagado = S.getGame().avoidXpPaid;
+    const hitos = Math.max(0, pagado - debido);
+    if (hitos) S.rebaseAvoidXp(debido);
+
+    const total = Math.max(0, antes - despues) + hitos;
+    if (!total) return null;
+    const nivelAntes = St.levelInfo(S.getGame().points).level;
+    grantXp(-total, { k: 'penalty', n: 'Reajuste de ausencia: ' + dias.length + ' días congelados' });
+    return { xp: Math.min(total, total), dias: dias.length, habitos: Math.max(0, antes - despues), hitos: hitos,
+             nivelAntes: nivelAntes, nivel: St.levelInfo(S.getGame().points).level };
+  }
+
+  /* ── Prueba de ascenso (2.19.0) ───────────────────────────
+     El rango que se ve es el validado (game.rankEarned). Si el nivel da uno
+     más alto, empieza su prueba: días perfectos en 7 días con hábitos. Si
+     se supera, asciendes (y si el nivel daba aún más, la siguiente prueba
+     empieza al día siguiente). Si no, otra prueba al día siguiente. ─── */
+  function migrateRank() {
+    if (S.getGame().rankEarned !== null) return null;
+    const info = St.levelInfo(S.getGame().points);        // con rankEarned null, el del nivel
+    const porNivel = info.rankByLevel;
+    const anterior = St.RANKS[St.RANKS.indexOf(porNivel) - 1];
+    const cuando = S.getLevelLog().filter(function (e) { return e.level === porNivel.from; })[0];
+    // Rango alcanzado hace menos de 30 días: vuelve al anterior hasta la prueba.
+    if (anterior && cuando && U.daysBetween(cuando.date, today) < 30) {
+      S.setRankEarned(anterior.id);
+      return { held: porNivel, back: anterior };
+    }
+    S.setRankEarned(porNivel.id);
+    return null;
+  }
+
+  function syncRankTrial() {
+    if (S.getGame().rankEarned === null) return;
+    const info = St.levelInfo(S.getGame().points);
+    const t = S.getGame().rankTrial;
+    const objetivo = info.rankByLevel.from > info.rank.from ? St.nextRank(info.rank) : null;
+
+    if (!objetivo) {                                   // nada que validar (o el nivel bajó)
+      if (t) S.setRankTrial(null);
+      return;
+    }
+    if (!t || t.rank !== objetivo.id) {
+      S.setRankTrial({ rank: objetivo.id, from: today, tries: 1 });
+      S.addLog({ k: 'rank', xp: 0, n: 'Prueba de ascenso a ' + objetivo.letter + ': ' + St.trialNeed(objetivo.id) + ' días perfectos en 7' });
+      UI.showTrialStart(objetivo, St.trialNeed(objetivo.id));
+      return;
+    }
+    const p = St.trialProgress(t, today);
+    if (p.status === 'pass') {
+      S.setRankEarned(objetivo.id);
+      S.setRankTrial(null);
+      S.addLog({ k: 'rank', xp: 0, n: 'Ascenso confirmado: rango ' + objetivo.letter + ' · ' + objetivo.name });
+      UI.showTrialPassed(objetivo);
+      if (S.getSettings().rankAccent) UI.syncAccent(false);
+      // Si el nivel ya da otro más, su prueba empieza mañana.
+      const otra = St.levelInfo(S.getGame().points);
+      if (otra.rankByLevel.from > otra.rank.from) {
+        const sig = St.nextRank(otra.rank);
+        S.setRankTrial({ rank: sig.id, from: U.addDaysKey(today, 1), tries: 1 });
+      }
+    } else if (p.status === 'fail') {
+      S.setRankTrial({ rank: t.rank, from: U.addDaysKey(today, 1), tries: t.tries + 1 });
+      S.addLog({ k: 'rank', xp: 0, n: 'Prueba de ascenso a ' + objetivo.letter + ' fallida (intento ' + t.tries + ')' });
+      UI.showTrialFailed(objetivo, p.need);
     }
   }
 
@@ -2160,6 +2259,7 @@
     syncResurrect();             // ¿ayer se rompió una racha larga? (2.17.0)
     syncThreats();               // la amenaza cambia al cerrarse un día (2.18.0)
     syncShadows();
+    syncRankTrial();             // la prueba de ascenso avanza o caduca (2.19.0)
     dirty.all = true;
     dirty.economy = true;        // ayer acaba de cerrarse, y quizá una semana
     scheduleFlush();
@@ -2973,6 +3073,39 @@
     toggle(els.setRivals, 'rivals');
     toggle(els.setResurrect, 'resurrect');
     toggle(els.setThreat, 'threat');
+    // Bandeja del Sistema (2.20.0): tocar una la vuelve a abrir; los filtros
+    // y vaciarla. Al abrir la bandeja, los avisos pequeños pasan a leídos.
+    els.inboxList.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-inbox-t]');
+      if (b) UI.replayInbox(b.dataset.inboxT);
+    });
+    els.inboxFilter.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-inbox-filter]');
+      if (b) UI.setInboxFilter(b.dataset.inboxFilter);
+    });
+    els.inboxCard.addEventListener('toggle', function () {
+      if (!els.inboxCard.open) return;
+      UI.markInboxRead();
+      UI.renderInbox();
+    });
+    els.btnInboxClear.addEventListener('click', function () {
+      UI.sysConfirm({ title: 'Vaciar la bandeja', yes: 'Vaciar',
+        text: 'Se borran las ventanas guardadas. Tus datos y tu EXP no cambian.' }, UI.clearInbox);
+    });
+    UI.syncInboxDot();
+    // Ventanas del Sistema a la carta (2.19.0): ▶ la enseña, el interruptor la apaga.
+    els.winList.addEventListener('click', function (e) {
+      const demo = e.target.closest('[data-win-demo]');
+      const sw = e.target.closest('[data-win-toggle]');
+      if (demo) UI.demoWindow(demo.dataset.winDemo);
+      if (sw) {
+        const id = sw.dataset.winToggle;
+        const off = S.getSettings().winOff.slice();
+        const i = off.indexOf(id);
+        if (i >= 0) off.splice(i, 1); else off.push(id);
+        S.setSettings({ winOff: off });
+      }
+    });
     toggle(els.setShadows, 'shadows');
     // Ejército de sombras: ponerle nombre a una (✎ en la ventana de estado).
     els.stShadows.addEventListener('click', function (e) {
@@ -3335,6 +3468,10 @@
     // primer día que toque, antes de cobrar nada, se apunta la EXP de partida.
     S.ensureLogStart();
     ensurePunishDay();                    // antes de contar fallos (2.11.0)
+    // 2.19.0, una sola vez: reajuste de la ausencia y revisión del rango.
+    const reajuste = runAbsenceFix();
+    const rangoRetenido = migrateRank();
+    if (reajuste || rangoRetenido) UI.showSystemFix(reajuste, rangoRetenido);
     syncProgressState();
     syncEconomy();
     lockBuffs();                          // tras caducar castigos: Fatiga los mira (2.15.0)

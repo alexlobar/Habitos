@@ -3,7 +3,7 @@
 Seguimiento de hábitos en HTML, CSS y JavaScript vanilla. Sin dependencias, sin
 build, sin servidor: los datos viven en el `localStorage` del navegador.
 
-Versión documentada: **2.18.0** · esquema de datos **v24**.
+Versión documentada: **2.20.0** · esquema de datos **v25**.
 
 El sistema de experiencia, niveles, rangos, logros y rachas tiene su propio
 documento con el detalle completo: [`PROGRESION.md`](PROGRESION.md).
@@ -394,6 +394,42 @@ oye (de `from` a `end`, el último tramo audible, medido al cargar) mirando la
 posición real del audio, con 0,15 s de desvanecido (`cutSound()`). En iPhone,
 donde el volumen no se puede tocar, se para sin desvanecido. El archivo no se
 toca.
+
+**Bandeja del Sistema** (2.20.0). En el Sistema, encima del registro: las
+**últimas 30 ventanas** que han saltado, de la más nueva a la más vieja, con su
+icono, título, cifra y fecha y hora. Tocar una la **vuelve a abrir tal cual**
+(sin guardarse otra vez, y aunque ese tipo esté apagado). Filtros Todas /
+Progreso / Avisos / Castigos (los grupos de Ajustes → Ventanas del Sistema) y
+botón para vaciarla. Las que salieron como **aviso pequeño** por estar apagadas
+quedan **sin leer**: un punto rojo en la chapa del nivel lo avisa hasta que abres
+la bandeja. Se guarda **aparte de tus datos**, en su propia clave del navegador
+(`habitTracker.inbox`, solo lo justo de cada ventana y como mucho 30, unos pocos
+KB): no entra en la copia de seguridad ni cambia el esquema.
+
+**Ausencias que congelan todo** (2.19.0). Una ausencia pausa **todos** los
+hábitos esos días, también los de evitar: el selector de hábitos desaparece del
+formulario. Nada sube ni baja solo. Al actualizar, la ausencia en curso se
+reajusta una vez («Reajuste del Sistema», con lo restado y el nivel antes y
+después). Detalle en PROGRESION.
+
+**Prueba de ascenso** (2.19.0). Llegar al nivel de un rango abre su prueba:
+«PRUEBA DE ASCENSO · Rango C · 4 días perfectos en 7 días» (ventana dorada).
+Mientras dura, una línea dorada en Hoy y en la ventana de estado («2 de 4 días
+perfectos · quedan 3 días») y «RANGO D → C?» en el HUD. Superada, «Ascenso
+confirmado» con el color del rango; fallada, otra prueba al día siguiente. Al
+actualizar, un rango alcanzado hace menos de 30 días vuelve al anterior hasta
+superar su prueba. Detalle en PROGRESION.
+
+**Ventanas del Sistema a la carta** (2.19.0). Ajustes → *Ventanas del Sistema*:
+los 21 tipos de ventana en cuatro grupos (al abrir, progreso, avisos y
+castigos), cada uno con ▶ (la enseña de ejemplo) y su interruptor. Apagada, sale
+como aviso pequeño abajo (y lo que viniera detrás, como la zona de
+penalización, pasa igual). `settings.winOff` (ids) y `WIN_TYPES` en ui.js.
+
+**Panel de amenazas** (2.19.0). En el Sistema, tus hábitos a evitar del más
+peligroso al que menos: su letra, el % de los últimos 30 días, la tendencia
+contra los 30 anteriores (▲ más, ▼ menos) y, si cae al menos dos veces el mismo
+día de la semana en 90 días, «sobre todo los viernes».
 
 **Rango de amenaza** (2.18.0). Cada hábito a evitar lleva arriba a la derecha de
 su tarjeta una letra de E a S (☠B) según la parte de los últimos 30 días ya
@@ -1015,6 +1051,7 @@ Una sola clave, `habitTracker.v1`:
     "punishZone": true, "aura": true, "rivals": true,
     "resurrect": true,                // 2.17.0: resurrección de racha
     "threat": true, "shadows": true,  // 2.18.0: amenaza y ejército de sombras
+    "winOff": [],                     // 2.19.0: ventanas del Sistema apagadas
     "backupDays": 14,                 // aviso de copia: 0, 7, 14 o 30 días
     "streakGoal": "2",                // "1" | "2" | "3" | "quarter" | "half"
     "weekStart": 1,                   // fijo en lunes desde la 1.6.5
@@ -1224,6 +1261,11 @@ La **2.18.0 sube a la v24**: `game.threat` (última letra de amenaza de cada
 hábito a evitar) y `game.shadows` (tu ejército, con los nombres que les pones),
 más los ajustes `threat` y `shadows`. Sin migración; sube para que una ventana
 vieja no borre los nombres de tus sombras.
+
+La **2.19.0 sube a la v25**: `game.rankEarned` y `game.rankTrial` (prueba de
+ascenso), `game.absenceFixPending` y `settings.winOff`. La migración marca el
+reajuste único de la ausencia y deja `rankEarned` en null para que app.js lo
+fije (y retenga un rango reciente hasta su prueba).
 
 ### Varias ventanas a la vez (2.3.4)
 

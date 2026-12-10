@@ -1587,6 +1587,41 @@ HT.stats = (function () {
     { id: 'x',        from: 100, letter: 'X',    name: 'Fuera de escala' }
   ];
 
+  function rankById(id) {
+    return RANKS.filter(function (r) { return r.id === id; })[0] || null;
+  }
+
+  /** El rango siguiente a uno, o null si ya es el último. */
+  function nextRank(rank) {
+    const i = RANKS.indexOf(rank);
+    return i >= 0 && i < RANKS.length - 1 ? RANKS[i + 1] : null;
+  }
+
+  /* ── Prueba de ascenso (2.19.0) ───────────────────────────
+     Llegar al nivel de un rango no basta: hay que superar su prueba, días
+     perfectos dentro de 7 días con hábitos (los de ausencia o sin nada que
+     hacer no gastan la ventana). Pide más cuanto más alto: 3 para D, 4 para
+     C, 5 para B y 6 desde A. */
+  const TRIAL_DAYS = 7;
+  function trialNeed(rankId) {
+    const i = RANKS.indexOf(rankById(rankId));
+    return i <= 1 ? 3 : i === 2 ? 4 : i === 3 ? 5 : 6;
+  }
+
+  /** { perfect, used, need, left, status: 'pass' | 'fail' | 'pending' }. */
+  function trialProgress(t, todayKey) {
+    const need = trialNeed(t.rank);
+    let perfect = 0, used = 0;
+    for (let k = t.from, i = 0; k <= todayKey && used < TRIAL_DAYS && i < 120; k = U.addDaysKey(k, 1), i++) {
+      const d = dayStats(k);
+      if (!d.total) continue;
+      if (d.perfect) { perfect++; used++; continue; }
+      if (k < todayKey) used++;              // hoy, sin acabar, aún puede serlo
+    }
+    const status = perfect >= need ? 'pass' : perfect + (TRIAL_DAYS - used) < need ? 'fail' : 'pending';
+    return { perfect: perfect, used: used, need: need, left: TRIAL_DAYS - used, status: status };
+  }
+
   function rankForLevel(level) {
     let found = RANKS[0];
     RANKS.forEach(function (r) { if (level >= r.from) found = r; });
@@ -1604,9 +1639,16 @@ HT.stats = (function () {
     const next = xpForLevel(level + 1);
     const span = next - floor;
 
+    // Prueba de ascenso (2.19.0): el rango que se ve es el ya validado, nunca
+    // por encima del que da el nivel. `rankByLevel` es el que daría el nivel.
+    const porNivel = rankForLevel(level);
+    const ganado = rankById(S.getGame().rankEarned);
+    const rank = ganado && ganado.from < porNivel.from ? ganado : porNivel;
+
     return {
       level: level,
-      rank: rankForLevel(level),
+      rank: rank,
+      rankByLevel: porNivel,
       xp: xp,
       points: xp,              // nombre anterior: la cabecera aún lo usa
       floor: floor,            // XP total con la que empezó este nivel
@@ -2345,6 +2387,7 @@ HT.stats = (function () {
 
     xpForLevel: xpForLevel, levelFromXp: levelFromXp,
     rankForLevel: rankForLevel, leveledUp: leveledUp,
+    rankById: rankById, nextRank: nextRank, trialNeed: trialNeed, trialProgress: trialProgress, TRIAL_DAYS: TRIAL_DAYS,
     attributes: attributes, totalCompletions: totalCompletions,
     MISSIONS_MAX: MISSIONS_MAX, missionProgress: missionProgress, missionXp: missionXp,
     missionLabel: missionLabel, missionOptions: missionOptions, missionDefault: missionDefault,

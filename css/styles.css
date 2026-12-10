@@ -6258,3 +6258,86 @@ body.has-zone .punish-bar { visibility: hidden; }
 .shadow[data-fallen="true"] { border-color: rgb(100 116 139 / .45); background: rgb(30 41 59 / .35); }
 .shadow[data-fallen="true"] .shadow__icon { filter: grayscale(1) brightness(.6); }
 .shadow[data-fallen="true"] .shadow__name { color: #94a3b8; text-decoration: line-through; }
+
+/* ══ 2.19.0 ══════════════════════════════════════════════════ */
+
+/* ── Prueba de ascenso ── */
+.trial-note { border-color: rgb(250 204 21 / .55); background: linear-gradient(90deg, rgb(250 204 21 / .14), transparent 80%); color: #fef3c7; }
+.trial-note .resurrect-note__icon { color: #facc15; }
+.st-trial { margin: 0 0 var(--sp-3); padding: 6px 10px; border: 1px solid rgb(250 204 21 / .45); border-radius: 8px; font-family: var(--sys-mono, monospace); font-size: 12px; color: #fde68a; text-align: left; }
+.st-trial[hidden] { display: none; }
+.levelup[data-kind="trial"] .levelup__panel {
+  border-color: rgb(250 204 21 / .7);
+  background: linear-gradient(180deg, rgb(250 204 21 / .14), rgb(250 204 21 / .02) 55%), rgb(18 14 4 / .95);
+  box-shadow: 0 0 90px -16px #facc15, inset 0 1px 0 0 rgb(250 204 21 / .4);
+}
+.levelup[data-kind="trial"] .levelup__title { color: #facc15; text-shadow: 0 0 24px rgb(250 204 21 / .7); }
+.levelup[data-kind="trial"] .levelup__rank { border-color: #facc15; color: #fde68a; white-space: normal; }
+.levelup[data-kind="trial"] .levelup__corner--tl,
+.levelup[data-kind="trial"] .levelup__corner--br { border-color: #facc15; }
+
+/* ── Panel de amenazas ── */
+.threat-list { display: grid; gap: 6px; margin: var(--sp-3) 0 0; padding: 0; list-style: none; }
+.threat-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2, transparent);
+}
+.threat-row .threat-row__badge { position: static; flex: none; font-size: 11px; }
+.threat-row__icon { flex: none; font-size: 18px; }
+.threat-row__txt { display: grid; flex: 1; min-width: 0; }
+.threat-row__name { font-weight: 600; font-size: var(--fs-sm); }
+.threat-row__meta { font-size: var(--fs-xs); color: var(--text-muted); }
+.threat-row__trend { flex: none; font-family: var(--sys-mono, monospace); font-size: 12px; font-weight: 700; color: var(--text-muted); }
+.threat-row__trend[data-trend="up"] { color: #ff6b81; }
+.threat-row__trend[data-trend="down"] { color: #3ddc97; }
+
+/* ── Ventanas a la carta ── */
+.win-group { margin: var(--sp-4) 0 var(--sp-1); font-family: var(--sys-mono, monospace); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent-text, var(--accent)); }
+.win-group:first-child { margin-top: var(--sp-2); }
+
+/* ══ 2.20.0 · Bandeja del Sistema ═══════════════════════════ */
+.inbox-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: #ff5c7a;
+  box-shadow: 0 0 6px rgb(255 92 122 / .8);
+}
+.inbox-dot[hidden] { display: none; }
+.inbox-filter { margin: 0 0 var(--sp-3); }
+.inbox-list { display: grid; gap: 5px; margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
+.inbox-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--inbox, #46dcff);
+  border-radius: 8px;
+  background: var(--surface-2, transparent);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.inbox-item:hover { border-color: var(--inbox, #46dcff); }
+.inbox-item[data-kind="penalty"], .inbox-item[data-kind="punish"] { --inbox: #ff5c7a; }
+.inbox-item[data-kind="warn"], .inbox-item[data-kind="trial"], .inbox-item[data-kind="goal"], .inbox-item[data-kind="perfect"] { --inbox: #fbbf24; }
+.inbox-item[data-kind="refund"], .inbox-item[data-kind="threat"] { --inbox: #3ddc97; }
+.inbox-item[data-kind="shadow"], .inbox-item[data-kind="resurrect"], .inbox-item[data-kind="rival"] { --inbox: #a78bfa; }
+.inbox-item__icon { flex: none; width: 22px; font-size: 15px; text-align: center; color: var(--inbox, #46dcff); }
+.inbox-item__txt { display: grid; flex: 1; min-width: 0; }
+.inbox-item__title { font-family: var(--sys-mono, monospace); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.inbox-item__big { overflow: hidden; font-size: var(--fs-xs); color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.inbox-item__time { flex: none; font-family: var(--sys-mono, monospace); font-size: 10.5px; color: var(--text-muted); }
+.inbox-item.is-unread { box-shadow: inset 0 0 0 1px rgb(255 92 122 / .45); }
+.inbox-item.is-unread .inbox-item__title::after { content: " ●"; color: #ff5c7a; }

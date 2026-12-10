@@ -11,7 +11,7 @@ HT.store = (function () {
 
   const KEY = 'habitTracker.v1';
   const BACKUP_KEY = 'habitTracker.corrupt-backup';
-  const VERSION = 24;
+  const VERSION = 25;
   const SLOTS = ['morning', 'afternoon', 'night'];
   const MAX_NAME = 40;
   /* Las notas ya no se cortan a 500: desde la 1.7.0 tienen sección propia y
@@ -240,6 +240,8 @@ HT.store = (function () {
         resurrect: true,
         // 2.18.0: rango de amenaza de los hábitos a evitar y ejército de sombras.
         threat: true, shadows: true,
+        // 2.19.0: ventanas del Sistema apagadas (ids).
+        winOff: [],
         hideWeight: false, hideAvoid: false, hideNotes: false,
         blankPenalty: true,
         weightGoal: null
@@ -269,7 +271,8 @@ HT.store = (function () {
         freezes: 1, freezeWeek: U.toKey(U.startOfWeek(U.fromKey(today), 1)),
         missionPaid: {}, penalties: {}, penaltyFrom: today, attrBest: {},
         streakPenalties: {}, streakPenaltyFrom: today,
-        dayBuffs: {}, warnSeen: null, rivalWeek: {}, resurrect: null, threat: {}, shadows: {}
+        dayBuffs: {}, warnSeen: null, rivalWeek: {}, resurrect: null, threat: {}, shadows: {},
+        rankEarned: 'e', rankTrial: null, absenceFixPending: false
       }
     };
   }
@@ -866,6 +869,22 @@ HT.store = (function () {
     };
   }
 
+  /** Ids de ventanas del Sistema apagadas: cortos, sin repetir. */
+  function cleanWinOff(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    list.forEach(function (id) {
+      if (typeof id === 'string' && /^[a-z]{3,20}$/.test(id) && out.indexOf(id) < 0 && out.length < 40) out.push(id);
+    });
+    return out;
+  }
+
+  /** { rank, from, tries }: la prueba hacia `rank`, que cuenta desde `from`. */
+  function cleanRankTrial(raw) {
+    if (!isObj(raw) || typeof raw.rank !== 'string' || !/^[a-z-]{1,10}$/.test(raw.rank) || !U.isValidKey(raw.from)) return null;
+    return { rank: raw.rank, from: raw.from, tries: Math.max(1, Math.floor(Number(raw.tries) || 1)) };
+  }
+
   function cleanThreat(raw, byId) {
     const out = {};
     if (!isObj(raw)) return out;
@@ -1092,6 +1111,7 @@ HT.store = (function () {
         resurrect: s.resurrect !== false,
         threat: s.threat !== false,
         shadows: s.shadows !== false,
+        winOff: cleanWinOff(s.winOff),
         showNotes: s.showNotes !== false,
         showFreeze: s.showFreeze !== false,
         showWeight: s.showWeight !== false,
@@ -1211,7 +1231,13 @@ HT.store = (function () {
         // Rango de amenaza (2.18.0): hábito a evitar → última letra vista.
         threat: cleanThreat(g.threat, byId),
         // Ejército de sombras (2.18.0): hábito → { name, at, fallen }.
-        shadows: cleanShadows(g.shadows, byId)
+        shadows: cleanShadows(g.shadows, byId),
+        // Prueba de ascenso (2.19.0): el rango ya validado (null = sin fijar
+        // todavía: lo fija app.js al actualizar) y la prueba en curso.
+        rankEarned: typeof g.rankEarned === 'string' && /^[a-z-]{1,10}$/.test(g.rankEarned) ? g.rankEarned : null,
+        rankTrial: cleanRankTrial(g.rankTrial),
+        // Reajuste único de la ausencia en curso al actualizar a la 2.19.0.
+        absenceFixPending: g.absenceFixPending === true
       }
     };
   }
@@ -1371,6 +1397,9 @@ HT.store = (function () {
     // v20 (2.11.0): llegan los sonidos de verdad del Sistema; el usuario los
     // pidió, así que el sonido se enciende una vez. Se puede apagar en Ajustes.
     if (incoming < 20) state.settings.sysSound = true;
+    // v25 (2.19.0): la ausencia en curso se reajusta una vez (lo hace app.js)
+    // y el rango se revisa para la prueba de ascenso (rankEarned null).
+    if (incoming < 25) { state.game.absenceFixPending = true; state.game.rankEarned = null; }
   }
 
   /** La primera línea del registro: cuánta EXP había al empezar. */
@@ -1630,6 +1659,7 @@ HT.store = (function () {
 
   /** Persiste y avisa a la UI. */
   function commit(event, payload) {
+    absentCache = null;                   // una ausencia nueva o cancelada cambia los días
     save();
     emit(event || 'change', payload);
   }
@@ -1783,12 +1813,53 @@ HT.store = (function () {
 
   /** ¿Estaba en pausa ese día? Se consulta por fecha, nunca "ahora mismo". */
   function isPausedOn(habit, dateKey) {
+    if (!habit) return false;
+    // Ausencias (2.19.0): un día de ausencia congela TODOS los hábitos, no
+    // solo los elegidos —también los de evitar, que si no se cumplían solos—.
+    if (absenceFreeze && isAbsentDay(dateKey)) return true;
     // Se consulta en cada pintado y para cada hábito: si algún día llega uno
     // con una forma inesperada, lo que no puede hacer es tumbar la app.
-    if (!habit || !habit.pauses || !habit.pauses.length) return false;
+    if (!habit.pauses || !habit.pauses.length) return false;
     return habit.pauses.some(function (p) {
       return dateKey >= p.from && (p.to === null || dateKey < p.to);
     });
+  }
+
+  /* Días de ausencia: los de cualquier tramo con `trip`. Se calculan una vez
+     y se rehacen cuando cambia el estado (commit, mezcla, importación).
+     `absenceFreeze` en false recupera la regla anterior a la 2.19.0: solo
+     sirve para el reajuste único de app.js. */
+  let absenceFreeze = true;
+  let absentCache = null;
+  let absentCacheState = null;
+
+  function setAbsenceFreeze(on) { absenceFreeze = on !== false; }
+
+  /** [{ id, from, to }] de todas las ausencias guardadas; `to` incluido. */
+  function getTrips() {
+    const byId = {};
+    (state.habits || []).forEach(function (h) {
+      (h.pauses || []).forEach(function (p) {
+        if (!p.trip || !p.to) return;
+        const fin = U.addDaysKey(p.to, -1);
+        const t = byId[p.trip] || (byId[p.trip] = { id: p.trip, from: p.from, to: fin });
+        if (p.from < t.from) t.from = p.from;
+        if (fin > t.to) t.to = fin;
+      });
+    });
+    return Object.keys(byId).map(function (k) { return byId[k]; })
+      .sort(function (a, b) { return a.from < b.from ? -1 : 1; });
+  }
+
+  function isAbsentDay(dateKey) {
+    if (absentCache === null || absentCacheState !== state) {
+      absentCache = {};
+      absentCacheState = state;
+      getTrips().forEach(function (t) {
+        for (let k = t.from, i = 0; k <= t.to && i < 200; k = U.addDaysKey(k, 1), i++) absentCache[k] = true;
+      });
+    }
+    return absentCache[dateKey] === true;
   }
 
   /**
@@ -2350,6 +2421,7 @@ HT.store = (function () {
       resurrect: next.resurrect !== false,
       threat: next.threat !== false,
       shadows: next.shadows !== false,
+      winOff: cleanWinOff(next.winOff),
       showNotes: next.showNotes !== false,
       showFreeze: next.showFreeze !== false,
       showWeight: next.showWeight !== false,
@@ -2778,6 +2850,25 @@ HT.store = (function () {
     save();
   }
 
+  /* ── Prueba de ascenso y reajuste de ausencia (2.19.0) ────── */
+
+  function setRankEarned(id) {
+    state.game.rankEarned = typeof id === 'string' ? id : 'e';
+    save();
+    emit('game:rank');
+  }
+
+  function setRankTrial(t) {
+    state.game.rankTrial = cleanRankTrial(t);
+    save();
+    emit('game:rank');
+  }
+
+  function clearAbsenceFix() {
+    state.game.absenceFixPending = false;
+    save();
+  }
+
   /* ── Amenaza y sombras (2.18.0) ───────────────────────────── */
 
   function setThreat(map) {
@@ -2902,6 +2993,8 @@ HT.store = (function () {
     getDoneTimes: getDoneTimes, setDoneTime: setDoneTime,
     getDayBuff: getDayBuff, setDayBuff: setDayBuff, setWarnSeen: setWarnSeen, setRivalWeek: setRivalWeek,
     setResurrect: setResurrect, resurrectDay: resurrectDay, setThreat: setThreat, setShadow: setShadow,
+    setRankEarned: setRankEarned, setRankTrial: setRankTrial, clearAbsenceFix: clearAbsenceFix,
+    isAbsentDay: isAbsentDay, getTrips: getTrips, setAbsenceFreeze: setAbsenceFreeze,
     THEME_TABS: THEME_TABS,
     clearStreakPenalty: clearStreakPenalty,
     getState: getState, getSettings: getSettings, getGame: getGame, getLastError: getLastError,
