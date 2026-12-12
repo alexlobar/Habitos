@@ -6396,3 +6396,250 @@ body.has-zone .punish-bar { visibility: hidden; }
 .chron__text { flex: 1; min-width: 0; font-size: var(--fs-sm); }
 .chron__date { flex: none; font-family: var(--sys-mono, monospace); font-size: 11px; color: var(--text-muted); }
 .chron--empty { padding-left: 12px; font-size: var(--fs-xs); color: var(--text-muted); }
+
+/* ══ 2.22.0 · Formato del Sistema ═══════════════════════════ */
+
+/* ── Vista «Misión diaria» ──
+   La cabecera, la lista y la advertencia forman una sola ventana: bordes
+   cian, fondo azul noche, títulos de terminal. Cada tarjeta se vuelve una
+   línea: icono, nombre, contador [3/10] y su control a la derecha. Usa las
+   mismas tarjetas, así que marcar, − y + funcionan igual. */
+.habit-card__quest { display: none; }
+/* Orden de la línea: icono, nombre, contador y control. */
+[data-quest-view="on"] #habitList .habit-card__icon { order: 0; }
+[data-quest-view="on"] #habitList .habit-card__head > .habit-card__name { order: 1; }
+[data-quest-view="on"] #habitList .habit-card__quest { order: 2; }
+[data-quest-view="on"] #habitList .habit-card__head > .timer-btn { order: 3; }
+[data-quest-view="on"] #habitList .habit-card__head > .habit-card__controls { order: 4; }
+.quest-head {
+  margin: 0;
+  padding: var(--sp-4) var(--sp-4) var(--sp-2);
+  border: 1px solid rgb(70 220 255 / .55);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: linear-gradient(180deg, rgb(70 220 255 / .12), rgb(7 13 24 / .92) 70%);
+  text-align: center;
+  box-shadow: 0 -10px 40px -24px #46dcff;
+}
+.quest-head__tag { margin: 0; font-family: var(--sys-mono, monospace); font-size: 10.5px; letter-spacing: .35em; text-transform: uppercase; color: rgb(125 211 252 / .75); }
+.quest-head__title { margin: 4px 0 2px; font-family: var(--sys-mono, monospace); font-size: 1.05rem; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: #46dcff; text-shadow: 0 0 18px rgb(70 220 255 / .7); }
+.quest-head__sub { margin: 0; font-size: var(--fs-xs); color: #9fb8d6; }
+.quest-head[data-done="true"] .quest-head__title { color: #3ddc97; text-shadow: 0 0 18px rgb(61 220 151 / .7); }
+.quest-warn {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-2) var(--sp-4) var(--sp-3);
+  border: 1px solid rgb(70 220 255 / .55);
+  border-top: 1px dashed rgb(255 92 122 / .45);
+  border-radius: 0 0 12px 12px;
+  background: rgb(7 13 24 / .92);
+  font-family: var(--sys-mono, monospace);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #ff8fa3;
+  text-align: center;
+}
+[data-quest-view="on"] #habitList.habit-groups {
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4) var(--sp-3);
+  border-left: 1px solid rgb(70 220 255 / .55);
+  border-right: 1px solid rgb(70 220 255 / .55);
+  background: rgb(7 13 24 / .92);
+}
+[data-quest-view="on"] #habitList .cat-group__head { margin-bottom: 2px; padding-bottom: 2px; border-bottom: 0; }
+[data-quest-view="on"] #habitList .cat-group__name { font-size: 10.5px; letter-spacing: .16em; color: #7f93ad; }
+[data-quest-view="on"] #habitList .cat-group__icon { font-size: 12px; }
+[data-quest-view="on"] #habitList .habit-list { grid-template-columns: 1fr !important; gap: 0; }
+[data-quest-view="on"] #habitList .habit-card {
+  display: block;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 1px dotted rgb(125 211 252 / .25);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-quest-view="on"] #habitList .habit-card:last-child { border-bottom: 0; }
+[data-quest-view="on"] #habitList .habit-card__head {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  text-align: left;
+}
+[data-quest-view="on"] #habitList .habit-card__icon { width: 26px; height: 26px; font-size: 14px; background: none; }
+[data-quest-view="on"] #habitList .habit-card__icon .habit-rank { display: none; }
+[data-quest-view="on"] #habitList .habit-card__head > .habit-card__name {
+  flex: 1 1 6rem;
+  width: auto;
+  padding-right: 0;
+  font-family: var(--sys-mono, monospace);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+}
+[data-quest-view="on"] #habitList .habit-card__name,
+[data-quest-view="on"] #habitList .habit-card__link { -webkit-line-clamp: 2; line-clamp: 2; text-align: left; }
+[data-quest-view="on"] #habitList .habit-card__quest {
+  display: inline-block;
+  flex: none;
+  font-family: var(--sys-mono, monospace);
+  font-size: 12px;
+  font-weight: 700;
+  color: #46dcff;
+}
+[data-quest-view="on"] #habitList .habit-card.is-done .habit-card__quest,
+[data-quest-view="on"] #habitList .habit-card.is-done .habit-card__link { color: #3ddc97; }
+[data-quest-view="on"] #habitList .habit-card[data-state="critical"] .habit-card__quest { color: #ff6b81; }
+[data-quest-view="on"] #habitList .habit-card__head > .habit-card__controls { flex: 0 1 auto; width: auto; margin-left: auto; }
+[data-quest-view="on"] #habitList .habit-card__barrow,
+[data-quest-view="on"] #habitList .habit-card__pct,
+[data-quest-view="on"] #habitList .threat-badge,
+[data-quest-view="on"] #habitList .habit-card__value { display: none; }
+[data-quest-view="on"] #habitList .check-btn { width: 30px; height: 30px; }
+[data-quest-view="on"] #habitList .check-btn svg { width: 15px; height: 15px; }
+[data-quest-view="on"] #habitList .round-btn { width: 30px; height: 30px; font-size: var(--fs-md); }
+[data-quest-view="on"] #habitList .stepper { gap: 6px; }
+[data-quest-view="on"] #habitList .slot { padding: 2px 8px; font-size: 11px; }
+[data-quest-view="on"] #habitList .habit-card__amount { width: 4rem; min-height: 30px; font-size: 13px; }
+[data-quest-view="on"] #habitList .timer-btn { width: 26px; height: 26px; }
+[data-quest-view="on"] #habitList .done-drawer { border: 0; background: none; }
+
+/* ── Iconos del Sistema ── */
+.sys-icon {
+  width: 62%;
+  height: 62%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.habit-card__icon .sys-icon { width: 24px; height: 24px; stroke-width: 2; margin: -3px 0 0 -3px; }
+[data-quest-view="on"] #habitList .habit-card__icon .sys-icon { width: 20px; height: 20px; margin: 0; }
+.has-sys-icon {
+  color: color-mix(in srgb, var(--habit-color, var(--accent)) 70%, #ffffff);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--habit-color, var(--accent)) 70%, transparent));
+}
+#habitIcon.has-sys-icon { display: inline-grid; place-items: center; }
+#habitIcon .sys-icon { width: 1em; height: 1em; }
+
+/* ── Fuente del Sistema ──
+   Sin descargas: la letra estrecha de cada móvil (Bahnschrift en Windows,
+   Roboto Condensed en Android, Avenir Next Condensed en iPhone). */
+:root { --sys-font: "Bahnschrift SemiCondensed", "Bahnschrift", "Roboto Condensed", "sans-serif-condensed", "Avenir Next Condensed", "Arial Narrow", var(--font); }
+[data-sys-font="on"] .view__title,
+[data-sys-font="on"] .card__title,
+[data-sys-font="on"] .fold__title,
+[data-sys-font="on"] .cat-group__name,
+[data-sys-font="on"] .levelup__title,
+[data-sys-font="on"] .levelup__level,
+[data-sys-font="on"] .status-win .levelup__title,
+[data-sys-font="on"] .stat__value,
+[data-sys-font="on"] .level-badge__num,
+[data-sys-font="on"] .day-head__name,
+[data-sys-font="on"] .habit-card__name,
+[data-sys-font="on"] .nav__item span,
+[data-sys-font="on"] .quest-head__title,
+[data-sys-font="on"] .pzone__time,
+[data-sys-font="on"] .boot-splash__text {
+  font-family: var(--sys-font);
+  font-stretch: semi-condensed;
+  letter-spacing: .04em;
+}
+
+/* ── Materialización ──
+   Corta y discreta: cada tarjeta aparece de arriba abajo con un destello,
+   una detrás de otra (22 ms entre ellas, 10 como mucho). */
+@keyframes materializa {
+  from { clip-path: inset(0 0 100% 0); opacity: .3; filter: brightness(1.7) saturate(1.3); }
+  65%  { filter: brightness(1.25); }
+  to   { clip-path: inset(0 0 0 0); opacity: 1; filter: none; }
+}
+[data-materialize="on"][data-fx="on"] .view.is-materializing .habit-card,
+[data-materialize="on"][data-fx="on"] .view.is-materializing > .card,
+[data-materialize="on"][data-fx="on"] .view.is-materializing .progress-grid > .card {
+  animation: materializa .3s cubic-bezier(.2, .7, .2, 1) both;
+  animation-delay: calc(var(--i, 0) * 22ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  .view.is-materializing .habit-card, .view.is-materializing .card { animation: none !important; }
+}
+
+/* ══ 2.23.0 ══════════════════════════════════════════════════ */
+
+/* ── Nombre de jugador ── */
+.player-name { max-width: 11rem; }
+
+/* ── Rareza de misión ──
+   El canto izquierdo sigue siendo el de la categoría; el resto del borde
+   lleva el color de la dificultad. La legendaria brilla un poco. */
+[data-rarity="on"] .habit-card[data-rarity] {
+  border-top-color: var(--rare);
+  border-right-color: var(--rare);
+  border-bottom-color: var(--rare);
+}
+.habit-card[data-rarity="comun"]      { --rare: rgb(148 163 184 / .45); }
+.habit-card[data-rarity="pococomun"]  { --rare: rgb(61 220 151 / .55); }
+.habit-card[data-rarity="raro"]       { --rare: rgb(56 189 248 / .6); }
+.habit-card[data-rarity="epico"]      { --rare: rgb(167 139 250 / .75); }
+.habit-card[data-rarity="legendario"] { --rare: rgb(250 204 21 / .8); }
+[data-rarity="on"] .habit-card[data-rarity="epico"] { box-shadow: 0 0 10px -4px rgb(167 139 250 / .8); }
+[data-rarity="on"] .habit-card[data-rarity="legendario"] { box-shadow: 0 0 14px -3px rgb(250 204 21 / .75); }
+[data-rarity="on"][data-fx="on"] .habit-card[data-rarity="legendario"] { animation: legendaria 3.2s ease-in-out infinite; }
+@keyframes legendaria { 50% { box-shadow: 0 0 20px -2px rgb(250 204 21 / .9); } }
+/* En la vista «Misión diaria», la rareza tiñe el nombre en vez del borde. */
+[data-rarity="on"][data-quest-view="on"] #habitList .habit-card[data-rarity="epico"] .habit-card__link { color: #c4b5fd; }
+[data-rarity="on"][data-quest-view="on"] #habitList .habit-card[data-rarity="legendario"] .habit-card__link { color: #fde68a; }
+[data-rarity="on"][data-quest-view="on"] #habitList .habit-card { animation: none; box-shadow: none; }
+
+/* ── Daño en el HP ── */
+.hpmp__row--hp.is-hit { animation: hp-golpe .45s ease-in-out; }
+.hpmp__row--hp.is-hit .hpmp__fill { background: #ff2d55; box-shadow: 0 0 14px rgb(255 45 85 / .95); }
+@keyframes hp-golpe {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(2px); }
+}
+.hp-hit {
+  position: fixed;
+  z-index: 70;
+  font-family: var(--sys-mono, monospace);
+  font-size: 15px;
+  font-weight: 800;
+  color: #ff5c7a;
+  text-shadow: 0 0 10px rgb(255 45 85 / .9), 0 1px 0 #000;
+  pointer-events: none;
+  animation: hp-sube 1s cubic-bezier(.2, .7, .3, 1) forwards;
+}
+@keyframes hp-sube {
+  0%   { transform: translate(-50%, 6px) scale(.7); opacity: 0; }
+  15%  { transform: translate(-50%, 0) scale(1.15); opacity: 1; }
+  100% { transform: translate(-50%, 30px) scale(1); opacity: 0; }
+}
+
+/* ── Apertura de portal ──
+   Un anillo azul que nace en la chapa del nivel y se abre hasta cubrir la
+   pantalla, con un velo que se desvanece. 0,45 s. */
+.portal {
+  position: fixed;
+  left: var(--px);
+  top: var(--py);
+  z-index: 84;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border: 2px solid rgb(125 211 252 / .95);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(43 123 255 / .25), rgb(70 220 255 / .08) 60%, transparent 70%);
+  box-shadow: 0 0 18px 4px rgb(70 220 255 / .7), inset 0 0 14px 2px rgb(70 220 255 / .6);
+  pointer-events: none;
+  animation: portal-abre .45s cubic-bezier(.3, .6, .2, 1) forwards;
+}
+@keyframes portal-abre {
+  from { transform: scale(.2); opacity: 1; }
+  60%  { opacity: .85; }
+  to   { transform: scale(45); opacity: 0; }
+}

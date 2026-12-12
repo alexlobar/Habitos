@@ -415,6 +415,7 @@
     syncOaths();                          // juramentos (2.21.0)
     syncEvolve();                         // evolución de misión (2.21.0)
     syncRecord();                         // récords de racha en la crónica (2.21.0)
+    syncHpHit();                          // daño en el HP (2.23.0)
 
     St.earnedAchievements(today).forEach(function (id) {
       if (S.unlockAchievement(id)) {
@@ -670,6 +671,18 @@
       S.addChronicle('evolve', 'La misión evolucionó: ' + candidato.name + ' (+' + actual + ' → +' + sig + ' EXP)', today);
       UI.showEvolved(candidato, actual, sig);
     });
+  }
+
+  /* Daño en el HP (2.23.0): se compara el HP de hoy con el de la última vez;
+     si ha bajado (has caído en algo), la barra tiembla y sale el «−25 HP». */
+  let lastHp = null;
+  let lastHpDay = null;
+  function syncHpHit() {
+    const d = St.dayStats(today);
+    const hp = d.avoidTotal ? Math.round((d.avoidTotal - Math.min(d.slips, d.avoidTotal)) / d.avoidTotal * 100) : null;
+    if (lastHpDay === today && lastHp !== null && hp !== null && hp < lastHp) UI.hpDamage(lastHp - hp);
+    lastHp = hp;
+    lastHpDay = today;
   }
 
   /* Récords de racha ◈ en la crónica: 7, 14, 30, 60, 100, 150, 200 y 365 días. */
@@ -3215,6 +3228,18 @@
     toggle(els.setRivals, 'rivals');
     toggle(els.setResurrect, 'resurrect');
     toggle(els.setThreat, 'threat');
+    // Formato del Sistema (2.22.0).
+    toggle(els.setQuestView, 'questView');
+    toggle(els.setRarity, 'rarity');           // rareza de misión (2.23.0)
+    toggle(els.setPortal, 'portal');           // apertura de portal (2.23.0)
+    // Nombre de jugador (2.23.0): se guarda al salir del campo o con Intro.
+    els.setPlayerName.addEventListener('change', function () {
+      S.setSettings({ playerName: els.setPlayerName.value });
+      UI.toast(S.getSettings().playerName ? 'El Sistema te llamará ' + S.getSettings().playerName + '.' : 'El Sistema te llamará «jugador».', { icon: '◈' });
+    });
+    toggle(els.setSysIcons, 'sysIcons');
+    toggle(els.setSysFont, 'sysFont');
+    toggle(els.setMaterialize, 'materialize');
     // Juramentos (2.21.0), desde la ficha del hábito.
     els.oathCard.addEventListener('click', function (e) {
       const b = e.target.closest('[data-oath-days]');

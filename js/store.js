@@ -247,6 +247,10 @@ HT.store = (function () {
         winOff: [],
         // 2.21.0: dificultad del Sistema (normal | dificil | pesadilla).
         difficulty: 'normal',
+        // 2.22.0: formato del Sistema. Todo apagado salvo la materialización.
+        questView: false, sysIcons: false, sysFont: false, materialize: true,
+        // 2.23.0: tu nombre de jugador, rareza de misión y apertura de portal.
+        playerName: '', rarity: true, portal: true,
         hideWeight: false, hideAvoid: false, hideNotes: false,
         blankPenalty: true,
         weightGoal: null
@@ -926,6 +930,11 @@ HT.store = (function () {
     return out;
   }
 
+  /** Nombre de jugador (2.23.0): texto corto, sin saltos ni símbolos raros. */
+  function cleanPlayerName(v) {
+    return typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 20) : '';
+  }
+
   /** Ids de ventanas del Sistema apagadas: cortos, sin repetir. */
   function cleanWinOff(list) {
     if (!Array.isArray(list)) return [];
@@ -1172,6 +1181,16 @@ HT.store = (function () {
         shadows: s.shadows !== false,
         winOff: cleanWinOff(s.winOff),
         difficulty: DIFFICULTIES.indexOf(s.difficulty) >= 0 ? s.difficulty : 'normal',
+        // 2.22.0: formato del Sistema, apagado salvo que se encienda; la
+        // materialización, encendida salvo que se apague.
+        questView: s.questView === true,
+        sysIcons: s.sysIcons === true,
+        sysFont: s.sysFont === true,
+        materialize: s.materialize !== false,
+        // 2.23.0: nombre (solo en este dispositivo y en tu copia), rareza y portal.
+        playerName: cleanPlayerName(s.playerName),
+        rarity: s.rarity !== false,
+        portal: s.portal !== false,
         showNotes: s.showNotes !== false,
         showFreeze: s.showFreeze !== false,
         showWeight: s.showWeight !== false,
@@ -2493,6 +2512,13 @@ HT.store = (function () {
       shadows: next.shadows !== false,
       winOff: cleanWinOff(next.winOff),
       difficulty: DIFFICULTIES.indexOf(next.difficulty) >= 0 ? next.difficulty : 'normal',
+      questView: next.questView === true,
+      sysIcons: next.sysIcons === true,
+      sysFont: next.sysFont === true,
+      materialize: next.materialize !== false,
+      playerName: cleanPlayerName(next.playerName),
+      rarity: next.rarity !== false,
+      portal: next.portal !== false,
       showNotes: next.showNotes !== false,
       showFreeze: next.showFreeze !== false,
       showWeight: next.showWeight !== false,

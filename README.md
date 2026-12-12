@@ -3,7 +3,7 @@
 Seguimiento de hábitos en HTML, CSS y JavaScript vanilla. Sin dependencias, sin
 build, sin servidor: los datos viven en el `localStorage` del navegador.
 
-Versión documentada: **2.21.0** · esquema de datos **v26**.
+Versión documentada: **2.23.0** · esquema de datos **v26**.
 
 El sistema de experiencia, niveles, rangos, logros y rachas tiene su propio
 documento con el detalle completo: [`PROGRESION.md`](PROGRESION.md).
@@ -394,6 +394,52 @@ oye (de `from` a `end`, el último tramo audible, medido al cargar) mirando la
 posición real del audio, con 0,15 s de desvanecido (`cutSound()`). En iPhone,
 donde el volumen no se puede tocar, se para sin desvanecido. El archivo no se
 toca.
+
+**Nombre de jugador** (2.23.0). En *Estilo del Sistema*, «Tu nombre de jugador»
+(hasta 20 letras): el Sistema te saluda por tu nombre al arrancar y en las
+misiones diarias («Buenas tardes, Alejandro.»), y sale en tu ventana de estado
+(«Jugador: Alejandro · Día 45 con el Sistema») y en la tarjeta para compartir.
+Vacío, te llama «jugador». Va en tus ajustes (y por tanto en tu copia).
+
+**Daño en el HP** (2.23.0). Al caer en un hábito a evitar, la barra de HP de la
+cabecera tiembla, destella en rojo y sale volando «−25 HP» (lo que has perdido
+sobre 100). Se compara el HP de hoy antes y después de cada acción
+(`syncHpHit()`), así vale para fallos, franjas y máximos. Va con *Efectos* y con
+las barras de HP/MP.
+
+**Rareza de misión** (2.23.0). El borde de cada tarjeta lleva el color de su
+dificultad de ese día, como los objetos de un juego: gris (común, +10), verde
+(poco común, +20), azul (rara, +25), morado (épica, +40) y dorado con un brillo
+que respira (legendaria, +50). El canto izquierdo sigue siendo el de la
+categoría. En la vista «Misión diaria» tiñe el nombre. Los hábitos a evitar no
+tienen. Interruptor en *Detalles del Sistema*.
+
+**Apertura de portal** (2.23.0). Al abrir tu ventana de estado o el Sistema, un
+anillo azul nace en la chapa del nivel y se abre hasta cubrir la pantalla en
+0,45 s, como una puerta. Interruptor en *Estilo del Sistema*.
+
+**Formato del Sistema** (2.22.0). Cambios de aspecto, cada uno con su
+interruptor para probarlo y volver atrás (los «nombres de la serie» de esa
+versión se quitaron en la 2.23.0, a petición):
+
+- **Vista «Misión diaria»** (*La pantalla Hoy*, apagada de entrada): Hoy como una
+  sola ventana del Sistema —«SISTEMA · MISIÓN DIARIA · Completa las misiones de
+  hoy · 3 / 9»—, cada hábito una línea con su icono, nombre en letra de
+  terminal, contador a la derecha (`[3/10]`, `[1/1]`, `[LIMPIO]`, `[✕ 1]`) y su
+  control; los cumplidos en verde. Abajo, en rojo: «Advertencia: si no llegas al
+  listón de la misión diaria, tu racha ◈ se romperá». Son las mismas tarjetas
+  con otro CSS (`data-quest-view`), así que marcar, − y + funcionan igual. Manda
+  sobre la rejilla mini.
+
+- **Iconos del Sistema** (apagado): iconos de línea con brillo en vez de emojis,
+  por categoría (pesa, cristal, libro, escudo; espada para el hábito de
+  entreno), en las tarjetas y en la ficha.
+- **Fuente del Sistema** (apagada): letra estrecha para títulos, cifras y
+  ventanas. No se descarga nada: usa la del propio dispositivo (Bahnschrift,
+  Roboto Condensed, Avenir Next Condensed…), así funciona sin conexión.
+- **Materialización** (encendida): al cambiar de pestaña, las tarjetas se
+  proyectan de arriba abajo con un destello, 0,3 s y 22 ms entre una y otra.
+  Solo al cambiar de pestaña, no al marcar. Va con *Efectos*.
 
 **Dificultad del Sistema** (2.21.0). En *Estilo del Sistema*: **Normal**, **Difícil**
 (penalizaciones y castigos ×1,5, bonos de día bueno y perfecto ×1,25) o
@@ -1085,6 +1131,10 @@ Una sola clave, `habitTracker.v1`:
     "threat": true, "shadows": true,  // 2.18.0: amenaza y ejército de sombras
     "winOff": [],                     // 2.19.0: ventanas del Sistema apagadas
     "difficulty": "normal",           // 2.21.0: "normal" | "dificil" | "pesadilla"
+    // 2.22.0: formato del Sistema (solo la materialización encendida)
+    "questView": false, "sysIcons": false, "sysFont": false, "materialize": true,
+    // 2.23.0: nombre de jugador, rareza de misión y apertura de portal
+    "playerName": "", "rarity": true, "portal": true,
     "backupDays": 14,                 // aviso de copia: 0, 7, 14 o 30 días
     "streakGoal": "2",                // "1" | "2" | "3" | "quarter" | "half"
     "weekStart": 1,                   // fijo en lunes desde la 1.6.5

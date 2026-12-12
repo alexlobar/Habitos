@@ -3,7 +3,7 @@
      permite detectar que el navegador está sirviendo un index.html de una
      versión y unos .js de otra: esa mezcla dejaba la app pintada pero sin
      un solo botón que respondiera. -->
-<html lang="es" data-theme="dark" data-build="2.21.0">
+<html lang="es" data-theme="dark" data-build="2.23.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -229,7 +229,15 @@
           <button type="button" class="btn" id="btnDayLock">Desbloquear</button>
         </div>
 
+        <!-- Vista «Misión diaria» (2.22.0): con el ajuste, la lista de Hoy se
+             pinta como una sola ventana del Sistema; esto es su cabecera y su pie. -->
+        <div class="quest-head" id="questHead" hidden>
+          <p class="quest-head__tag">Sistema</p>
+          <p class="quest-head__title">Misión diaria</p>
+          <p class="quest-head__sub">Completa las misiones de hoy · <span id="questProgress">—</span></p>
+        </div>
         <div class="habit-groups" id="habitList"></div>
+        <p class="quest-warn" id="questWarn" hidden>⚠ Advertencia: si no llegas al listón de la misión diaria, tu racha ◈ se romperá.</p>
 
         <!-- Tareas sueltas (2.14.0): cosas de una vez, con algo de EXP. -->
         <article class="card tasks" id="taskCard" aria-labelledby="taskTitle">
@@ -1226,6 +1234,56 @@
             <button type="button" class="fold__pin" data-pin="set-system" aria-pressed="false" aria-label="Fijar arriba: Estilo del Sistema" title="Fijar arriba">📌</button>
           </summary>
           <div class="fold__body">
+          <!-- Formato del Sistema (2.22.0): cada cosa con su interruptor. -->
+          <!-- Nombre de jugador (2.23.0). -->
+          <div class="field-row">
+            <span class="field-row__text">
+              <label for="setPlayerName">Tu nombre de jugador</label>
+              <span class="field-row__hint">El Sistema lo usa al saludarte, en tu ventana de estado y en la tarjeta para compartir. Vacío, te llama «jugador».</span>
+            </span>
+            <input class="input field-row__controls player-name" type="text" id="setPlayerName" maxlength="20"
+                   placeholder="Jugador" autocomplete="nickname">
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="portalLabel">Apertura de portal</span>
+              <span class="field-row__hint">Al abrir tu ventana de estado o el Sistema, un círculo azul se abre desde la chapa del nivel, como una puerta.</span>
+            </span>
+            <button type="button" class="switch" id="setPortal"
+                    role="switch" aria-checked="true" aria-labelledby="portalLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="sysIconsLabel">Iconos del Sistema</span>
+              <span class="field-row__hint">Iconos de línea con brillo en vez de los emojis, según la categoría: pesa (físico), cristal (mental), libro (aprendizaje), escudo (a evitar) y espada para tu entreno.</span>
+            </span>
+            <button type="button" class="switch" id="setSysIcons"
+                    role="switch" aria-checked="false" aria-labelledby="sysIconsLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="sysFontLabel">Fuente del Sistema</span>
+              <span class="field-row__hint">Una letra estrecha y futurista para títulos, cifras y ventanas (la del propio móvil: funciona sin conexión). El texto normal no cambia.</span>
+            </span>
+            <button type="button" class="switch" id="setSysFont"
+                    role="switch" aria-checked="false" aria-labelledby="sysFontLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="materializeLabel">Materialización</span>
+              <span class="field-row__hint">Al cambiar de pestaña, las tarjetas se proyectan de arriba abajo, en menos de medio segundo.</span>
+            </span>
+            <button type="button" class="switch" id="setMaterialize"
+                    role="switch" aria-checked="true" aria-labelledby="materializeLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
           <!-- Dificultad del Sistema (2.21.0). -->
           <div class="field-row">
             <span class="field-row__text">
@@ -1531,6 +1589,16 @@
           </div>
           <div class="field-row">
             <span class="field-row__text">
+              <span id="rarityLabel">Rareza de misión</span>
+              <span class="field-row__hint">El borde de cada tarjeta, del color de su dificultad, como los objetos de un juego: gris (muy fácil), verde (fácil), azul (normal), morado (difícil) y dorado con brillo (muy difícil).</span>
+            </span>
+            <button type="button" class="switch" id="setRarity"
+                    role="switch" aria-checked="true" aria-labelledby="rarityLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
               <span id="auraLabel">Aura del jugador</span>
               <span class="field-row__hint">Llamas alrededor de la chapa del nivel: azules desde 7 días de racha ◈, moradas desde 30, doradas desde 100; grises y apagadas si hoy arrastras Fatiga o Herido.</span>
             </span>
@@ -1707,6 +1775,16 @@
             </span>
             <button type="button" class="switch" id="setShowTasks"
                     role="switch" aria-checked="true" aria-labelledby="showTasksLabel">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+          <div class="field-row">
+            <span class="field-row__text">
+              <span id="questViewLabel">Vista «Misión diaria»</span>
+              <span class="field-row__hint">Hoy como una sola ventana del Sistema: cada hábito es una línea con su contador [3/10] y su control a la derecha, y abajo la advertencia. Manda sobre la rejilla mini.</span>
+            </span>
+            <button type="button" class="switch" id="setQuestView"
+                    role="switch" aria-checked="false" aria-labelledby="questViewLabel">
               <span class="switch__thumb"></span>
             </button>
           </div>

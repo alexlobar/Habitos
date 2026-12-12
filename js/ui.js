@@ -142,6 +142,10 @@ HT.ui = (function () {
       'inboxCard', 'inboxCount', 'inboxFilter', 'inboxList', 'inboxEmpty', 'btnInboxClear', 'inboxDot',
       // 2.21.0: juramentos, crónica y dificultad.
       'oathCard', 'oathActive', 'oathChoose', 'oathHistory', 'oathNotes', 'chronCard', 'chronCount', 'chronList', 'setDifficulty', 'difficultyHint',
+      // 2.22.0: formato del Sistema.
+      'questHead', 'questProgress', 'questWarn', 'setQuestView', 'setSysIcons', 'setSysFont', 'setMaterialize',
+      // 2.23.0: nombre de jugador, rareza de misión y portal.
+      'setPlayerName', 'setRarity', 'setPortal',
       'setSndWake', 'setSndWindows', 'setSndStatus', 'setSndLevel', 'setSndHabit', 'setSndPunish', 'punishTag', 'punishTask', 'punishTime', 'btnPunishDone',
       'setPunishOn', 'punishHint', 'setPunishFrom', 'setPunishMins', 'setPunishXp', 'setPunishList', 'dayLock', 'dayLockIcon', 'dayLockTitle', 'dayLockHint', 'btnDayLock',
       'sysLogCard', 'sysLogCount', 'sysLogTotals', 'sysLogSources', 'sysLogList', 'sysLogEmpty', 'btnSysLogMore',
@@ -282,9 +286,11 @@ HT.ui = (function () {
     n.classList.add('is-on');
   }
 
+  let materializeTimer = null;
   function setView(name) {
     // Solo al cambiar de verdad de pantalla, no al repintar la misma.
-    if (viewActual !== name) scanView();
+    const cambia = viewActual !== name;
+    if (cambia) scanView();
     viewActual = name;
     Object.keys(els.views).forEach(function (key) {
       const view = els.views[key];
@@ -300,6 +306,18 @@ HT.ui = (function () {
       if (active) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
+
+    // Materialización (2.22.0): al cambiar de pestaña, las tarjetas se
+    // proyectan de arriba abajo, muy deprisa. Solo al cambiar, no al repintar.
+    if (cambia && name === 'progress' && accentApplied !== null && els.statusWin.hidden) portalOpen();
+    if (cambia && accentApplied !== null && S.getSettings().materialize && motionOk()) {
+      const v = els.views[name];
+      v.classList.remove('is-materializing');
+      void v.offsetWidth;
+      v.classList.add('is-materializing');
+      clearTimeout(materializeTimer);
+      materializeTimer = setTimeout(function () { v.classList.remove('is-materializing'); }, 700);
+    }
 
     // Reiniciar la animación de entrada sin volver a montar la vista.
     const view = els.views[name];
@@ -505,6 +523,9 @@ HT.ui = (function () {
     syncAppBadge(todayKey);               // lo que falta hoy, en el icono (2.12.0)
     paintHpMp(els.hpmpHead, day);         // HP y MP del día que miras (2.13.0)
     renderHud(dateKey, todayKey, info);   // barra HUD y EXP del día (2.15.0)
+    // Cabecera de la vista «Misión diaria» (2.22.0).
+    els.questProgress.textContent = day.total ? day.done + ' / ' + day.total : '—';
+    els.questHead.dataset.done = day.total && day.done >= day.total ? 'true' : 'false';
     paintAura(todayKey);                  // aura de la chapa (2.16.0)
     // Con el color del rango, al ascender cambia el de toda la app (2.10.4).
     if (S.getSettings().rankAccent) syncAccent(false);
@@ -1326,7 +1347,7 @@ HT.ui = (function () {
   /** «Buenos días, jugador» de 6 a 14, «Buenas tardes» hasta las 21, si no «Buenas noches». */
   function greeting() {
     const h = new Date().getHours();
-    return (h >= 6 && h < 14 ? 'Buenos días' : h >= 14 && h < 21 ? 'Buenas tardes' : 'Buenas noches') + ', jugador';
+    return (h >= 6 && h < 14 ? 'Buenos días' : h >= 14 && h < 21 ? 'Buenas tardes' : 'Buenas noches') + ', ' + playerName();
   }
 
   /* Racha en peligro (2.15.0): ventana ámbar. */
@@ -1545,6 +1566,88 @@ HT.ui = (function () {
       : '+' + S.TASK_XP + ' EXP cada una, hasta ' + S.TASK_DAY_CAP + ' al día. Lo que no hagas pasa a mañana.';
   }
 
+  /* ── Formato del Sistema (2.22.0) ─────────────────────────
+     Iconos de línea por categoría (el de entreno, una espada), el contador
+     «[3/10]» de la vista «Misión diaria», los nombres de la serie en la
+     barra de abajo y la materialización al cambiar de pestaña. ──────── */
+  const SYS_ICONS = {
+    sword:       '<path d="M14.5 3.5h6v6L10 20l-2.5.5.5-2.5z"/><path d="M5.5 14.5l4 4M3.5 20.5l2.5-2.5"/>',
+    fisico:      '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9.5v5M20.5 9.5v5M6.5 12h11"/>',
+    mental:      '<path d="M12 2.5l7.5 9.5-7.5 9.5L4.5 12z"/><circle cx="12" cy="12" r="2.6"/>',
+    aprendizaje: '<path d="M3.5 5h6.5a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H3.5z"/><path d="M20.5 5H14a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6.5z"/>',
+    evitar:      '<path d="M12 2.5l7.5 3v6c0 4.6-3.2 8.2-7.5 10-4.3-1.8-7.5-5.4-7.5-10v-6z"/><path d="M8.8 15.2l6.4-6.4"/>',
+    otro:        '<path d="M12 2.5l2.6 6.9 6.9 2.6-6.9 2.6L12 21.5l-2.6-6.9L2.5 12l6.9-2.6z"/>'
+  };
+
+  /** Pone el icono de línea del Sistema en vez del emoji (con el ajuste encendido). */
+  function paintSysIcon(node, habit) {
+    if (!node || !S.getSettings().sysIcons) return;
+    const ent = S.getTrainingHabit && S.getTrainingHabit();
+    const key = ent && ent.id === habit.id ? 'sword' : SYS_ICONS[habit.category] ? habit.category : 'otro';
+    const rango = $('.habit-rank', node);
+    node.textContent = '';
+    node.insertAdjacentHTML('afterbegin', '<svg class="sys-icon" viewBox="0 0 24 24" aria-hidden="true">' + SYS_ICONS[key] + '</svg>');
+    if (rango) node.appendChild(rango);
+    node.classList.add('has-sys-icon');
+  }
+
+  /** «[3/10]», «[✓]», «[LIMPIO]»… lo que lleva cada hábito hoy, a lo Sistema. */
+  function questCounter(habit, value) {
+    if (St.isAvoid(habit)) {
+      if (St.isCapped(habit)) return '[' + (Number(value) || 0) + '/' + habit.target.amount + ']';
+      return St.isComplete(habit, value) ? '[LIMPIO]' : '[✕ ' + St.failsOf(value) + ']';
+    }
+    if (habit.type === 'quantity') return '[' + (Number(value) || 0) + '/' + habit.target.amount + ']';
+    if (habit.slots && habit.type !== 'check') {
+      const hechas = habit.slots.filter(function (s) { return value && value[s] === true; }).length;
+      return '[' + hechas + '/' + habit.slots.length + ']';
+    }
+    return St.isComplete(habit, value) ? '[1/1]' : '[0/1]';
+  }
+
+  /* ── Rareza de misión (2.23.0) ────────────────────────────
+     El borde de cada tarjeta, del color de su dificultad de hoy, como los
+     objetos de un juego. Los de evitar no tienen dificultad: sin rareza. */
+  const RARITY = { 10: 'comun', 20: 'pococomun', 25: 'raro', 40: 'epico', 50: 'legendario' };
+  const RARITY_NAME = { comun: 'Común', pococomun: 'Poco común', raro: 'Rara', epico: 'Épica', legendario: 'Legendaria' };
+
+  /* ── Daño en el HP (2.23.0) ───────────────────────────────
+     Al caer en un hábito a evitar, la barra de HP de la cabecera tiembla y
+     destella en rojo, y sale volando «−25 HP» como el daño de un combate. */
+  function hpDamage(n) {
+    if (!n || !S.getSettings().hpMp || !motionOk()) return;
+    const fila = $('.hpmp__row--hp', els.hpmpHead);
+    if (!fila || fila.hidden) return;
+    fila.classList.remove('is-hit');
+    void fila.offsetWidth;
+    fila.classList.add('is-hit');
+    setTimeout(function () { fila.classList.remove('is-hit'); }, 700);
+    const r = fila.getBoundingClientRect();
+    const golpe = el('span', { class: 'hp-hit', 'aria-hidden': 'true', text: '−' + n + ' HP' });
+    golpe.style.left = Math.round(r.left + r.width * 0.55) + 'px';
+    golpe.style.top = Math.round(r.top - 4) + 'px';
+    document.body.appendChild(golpe);
+    setTimeout(function () { golpe.remove(); }, 1100);
+  }
+
+  /* ── Apertura de portal (2.23.0) ──────────────────────────
+     Un círculo azul que se abre desde la chapa del nivel y se desvanece
+     (0,45 s) al abrir la ventana de estado o el Sistema. */
+  function portalOpen() {
+    if (!S.getSettings().portal || !motionOk()) return;
+    const r = els.levelBadge.getBoundingClientRect();
+    const p = el('div', { class: 'portal', 'aria-hidden': 'true' });
+    p.style.setProperty('--px', Math.round(r.left + r.width / 2) + 'px');
+    p.style.setProperty('--py', Math.round(r.top + r.height / 2) + 'px');
+    document.body.appendChild(p);
+    setTimeout(function () { p.remove(); }, 600);
+  }
+
+  /** «Buenas tardes, Alejandro» o, sin nombre, «… jugador». */
+  function playerName() {
+    return S.getSettings().playerName || 'jugador';
+  }
+
   /* ── Barra HUD y EXP del día (2.15.0) ─────────────────────
      En Hoy, bajo el título: «NV 3 · RANGO E · ◈ 12 · STR B» (el atributo
      más alto), los estados del día como chapitas y «Hoy: 125 / 340 EXP»
@@ -1676,13 +1779,15 @@ HT.ui = (function () {
   }
 
   function openStatus(todayKey) {
+    portalOpen();                                           // apertura de portal (2.23.0)
     const info = St.levelInfo(S.getGame().points);
     const day = St.dayStats(todayKey);
     const nota = St.dayGrade(todayKey, day);
 
     els.stLevel.textContent = String(info.level);
     const modo = St.modeOf(todayKey);
-    els.stDays.textContent = daysLabel(St.daysWithSystem(todayKey)) + (modo.pen > 1 ? ' · Modo ' + modo.name : '');
+    els.stDays.textContent = (S.getSettings().playerName ? 'Jugador: ' + S.getSettings().playerName + ' · ' : '') +
+      daysLabel(St.daysWithSystem(todayKey)) + (modo.pen > 1 ? ' · Modo ' + modo.name : '');
     els.stRank.dataset.rank = info.rank.id;
     els.stRankLetter.textContent = info.rank.letter;
     els.stRankName.textContent = info.rank.name;
@@ -2014,7 +2119,8 @@ HT.ui = (function () {
     // Días con el Sistema (2.10.7).
     c.fillStyle = 'rgba(230,241,255,.6)';
     c.font = '500 24px ' + CARD_MONO;
-    c.fillText(daysLabel(St.daysWithSystem(todayKey)).toUpperCase(), W / 2, 262);
+    c.fillText(((S.getSettings().playerName ? 'Jugador: ' + S.getSettings().playerName + ' · ' : '') +
+      daysLabel(St.daysWithSystem(todayKey))).toUpperCase(), W / 2, 262);
 
     // Nivel y rango.
     c.fillStyle = 'rgba(70,220,255,.7)';
@@ -2218,6 +2324,17 @@ HT.ui = (function () {
 
   // Lo nuevo de cada versión, para la ventana. Solo hace falta la actual.
   const CHANGELOG = {
+    '2.23.0': [
+      ['◈', 'Tu nombre de jugador: el Sistema te saluda por tu nombre (Estilo del Sistema)'],
+      ['♥', 'Daño en el HP: al caer, la barra tiembla y sale volando «−25 HP»'],
+      ['◆', 'Rareza de misión: el borde de cada tarjeta, del color de su dificultad'],
+      ['◯', 'Apertura de portal al abrir tu estado o el Sistema']
+    ],
+    '2.22.0': [
+      ['▤', 'Vista «Misión diaria»: Hoy como una sola ventana del Sistema (Ajustes → La pantalla Hoy)'],
+      ['◈', 'Iconos y fuente del Sistema, cada uno con su interruptor'],
+      ['✦', 'Materialización: las tarjetas se proyectan al cambiar de pestaña']
+    ],
     '2.21.0': [
       ['📜', 'Juramentos: promete N días de un hábito, con EXP en juego'],
       ['⬆', 'Evolución de misión: a los 60 días de racha, el hábito puede subir de dificultad'],
@@ -3789,14 +3906,19 @@ HT.ui = (function () {
     const head = el('div', { class: 'habit-card__head' });
 
     // El icono abre la ficha del hábito; desde ahí se edita o se archiva.
-    head.appendChild(el('button', {
+    const iconBtn = el('button', {
       type: 'button',
       class: 'habit-card__icon',
       'data-action': 'detail',
       title: 'Ver ' + habit.name,
       'aria-label': 'Ver detalle de ' + habit.name,
       text: habit.icon
-    }));
+    });
+    paintSysIcon(iconBtn, habit);             // iconos del Sistema (2.22.0)
+    head.appendChild(iconBtn);
+
+    // Contador de la vista «Misión diaria» (2.22.0): «[3/10]». Solo se ve en ella.
+    head.appendChild(el('span', { class: 'habit-card__quest', 'aria-hidden': 'true' }));
 
     // El nombre abre la ficha igual que el icono: un blanco mucho mayor.
     // La categoría no se repite aquí: la dice la cabecera de la sección.
@@ -3987,6 +4109,12 @@ HT.ui = (function () {
 
     $('.progress__fill', li).style.setProperty('--pct', pct);
     $('.habit-card__pct', li).textContent = pct + '%';
+    const q = $('.habit-card__quest', li);
+    if (q) q.textContent = questCounter(habit, value);
+    // Rareza de misión (2.23.0): el color de la dificultad de ese día.
+    const rareza = avoid ? null : RARITY[St.habitXp(habit, dateKey)];
+    if (rareza) { li.dataset.rarity = rareza; li.title = 'Misión ' + RARITY_NAME[rareza].toLowerCase() + ' · +' + St.habitXp(habit, dateKey) + ' EXP'; }
+    else { delete li.dataset.rarity; li.removeAttribute('title'); }
 
     /* ── Valor actual / meta ── */
     const valueNode = $('.habit-card__value', li);
@@ -4715,6 +4843,7 @@ HT.ui = (function () {
     // juntan al final en un cajón plegado. Siguen ahí para poder desmarcarlos.
     const apartar = S.getSettings().hideDone;
     const hechos = [];
+    let orden = 0;
 
     groupByCategory(habits).forEach(function (group, i) {
       const pendientes = apartar
@@ -4743,6 +4872,7 @@ HT.ui = (function () {
       const list = el('ul', { class: 'habit-list' });
       pendientes.forEach(function (habit) {
         const card = buildCard(habit, dateKey);
+        card.style.setProperty('--i', Math.min(orden++, 10));   // materialización escalonada (2.22.0)
         cardIndex[habit.id] = card;
         list.appendChild(card);
       });
@@ -6842,6 +6972,7 @@ HT.ui = (function () {
     const weekStart = S.getSettings().weekStart;
 
     els.habitIcon.textContent = habit.icon;
+    paintSysIcon(els.habitIcon, habit);
     els.habitTitle.textContent = habit.name;
     els.habitMeta.textContent = habitSummary(habit);
     els.views.habit.style.setProperty('--habit-color', habit.color);
@@ -7263,6 +7394,13 @@ HT.ui = (function () {
     els.setThreat.setAttribute('aria-checked', s.threat ? 'true' : 'false');
     renderWinList(s);                                       // ventanas a la carta (2.19.0)
     els.setDifficulty.value = s.difficulty;                 // dificultad (2.21.0)
+    els.setQuestView.setAttribute('aria-checked', s.questView ? 'true' : 'false');   // formato (2.22.0)
+    els.setRarity.setAttribute('aria-checked', s.rarity ? 'true' : 'false');      // 2.23.0
+    els.setPortal.setAttribute('aria-checked', s.portal ? 'true' : 'false');
+    if (document.activeElement !== els.setPlayerName) els.setPlayerName.value = s.playerName;
+    els.setSysIcons.setAttribute('aria-checked', s.sysIcons ? 'true' : 'false');
+    els.setSysFont.setAttribute('aria-checked', s.sysFont ? 'true' : 'false');
+    els.setMaterialize.setAttribute('aria-checked', s.materialize ? 'true' : 'false');
     const hoyModo = St.modeIdOf(U.todayKey());
     els.difficultyHint.textContent = 'Normal: como siempre. Difícil: penalizaciones y castigos ×1,5, bonos del día ×1,25. Pesadilla: ×2 y ×1,5, sin comodines y la estatua al perder rachas. ' +
       (hoyModo !== s.difficulty ? 'Hoy sigue en ' + St.MODES[hoyModo].name + ': el cambio vale desde mañana. ' : '') +
@@ -7339,7 +7477,7 @@ HT.ui = (function () {
   const DETAIL_NAMES = [['hpMp', 'HP y MP'], ['habitRank', 'rango de hábitos'], ['xpFly', 'EXP que vuela'],
                         ['countUp', 'cifras que cuentan'], ['manaDust', 'llamas de maná'], ['appBadge', 'aviso en el icono'],
                         ['newHabitWin', 'ventana al crear'], ['aura', 'aura'], ['rivals', 'rivales'],
-                        ['threat', 'amenaza'], ['shadows', 'sombras']];
+                        ['threat', 'amenaza'], ['shadows', 'sombras'], ['rarity', 'rareza']];
   // Sonidos uno por uno (2.13.0): ajuste, interruptor y nombre en el resumen.
   const SOUND_SWITCHES = [['sndWake', 'setSndWake', 'despertar'], ['sndWindows', 'setSndWindows', 'ventanas'],
                           ['sndStatus', 'setSndStatus', 'estado'], ['sndLevel', 'setSndLevel', 'nivel'],
@@ -7367,6 +7505,10 @@ HT.ui = (function () {
       if (s.sysScan) on.push('transición');
       if (s.rankAccent) on.push('color del rango');
       if (s.difficulty !== 'normal') on.push('modo ' + St.MODES[s.difficulty].name);
+      if (s.playerName) on.push('jugador ' + s.playerName);
+      if (s.portal) on.push('portal');
+      if (s.sysIcons) on.push('iconos');
+      if (s.sysFont) on.push('fuente');
       if (s.buffsOn) on.push('estados');
       if (s.streakWarn) on.push('aviso de racha');
       if (s.resurrect) on.push('resurrección');
@@ -7406,6 +7548,7 @@ HT.ui = (function () {
       if (s.showNotes) extras.push('notas');
       if (s.showTasks) extras.push('tareas');
       if (s.showHud) extras.push('HUD');
+      if (s.questView) extras.push('vista Misión diaria');
       if (s.miniGrid) extras.push('rejilla mini');
       if (s.shrinkHeader) extras.push('cabecera que se encoge');
       return 'Listón: ' + GOAL_NAMES[s.streakGoal] + ' · ' + (s.hideDone ? 'aparta cumplidos' : 'cumplidos en su sitio') +
@@ -7843,6 +7986,13 @@ HT.ui = (function () {
     root.habitRank = s.habitRank ? 'on' : 'off';
     root.mana = s.manaDust ? 'on' : 'off';
     root.hpmp = s.hpMp ? 'on' : 'off';
+    // Formato del Sistema (2.22.0).
+    root.questView = s.questView ? 'on' : 'off';
+    els.questHead.hidden = !s.questView;
+    els.questWarn.hidden = !s.questView;
+    root.sysFont = s.sysFont ? 'on' : 'off';
+    root.materialize = s.materialize ? 'on' : 'off';
+    root.rarity = s.rarity ? 'on' : 'off';
     // Con el modo Sistema la app es oscura siempre: la barra del móvil también.
     const meta = $('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', s.sysTheme ? '#070d18' : s.theme === 'light' ? '#f5f6fa' : '#0b0d12');
@@ -8771,6 +8921,7 @@ HT.ui = (function () {
     showSystemFix: showSystemFix, demoWindow: demoWindow,
     renderInbox: renderInbox, replayInbox: replayInbox, setInboxFilter: setInboxFilter,
     showOathSworn: showOathSworn, showOathResult: showOathResult, showEvolved: showEvolved,
+    hpDamage: hpDamage,
     markInboxRead: markInboxRead, clearInbox: clearInbox, syncInboxDot: syncInboxDot,
     renderAttributes: renderAttributes, renderHabitView: renderHabitView,
     renderSettings: renderSettings, renderPersist: renderPersist, applyAccent: applyAccent, applyControls: applyControls,
